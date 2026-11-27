@@ -1,4 +1,5 @@
-// Imposition for the Xerox (Fiery-style): step & repeat, n-up, saddle-stitch booklets.
+// Imposition for the Xerox (Fiery-style): step & repeat, n-up, cut & stack, saddle-stitch booklets
+// (with creep), auto bleed, and the guillotine cutting guide.
 // Pages stay vector (embedded PDF pages). All sizes in points unless noted.
 const { PDFDocument, rgb, degrees } = require('pdf-lib');
 
@@ -75,6 +76,8 @@ function place(page, emb, cell, { rotated, bleed, show }) {
  *  gapIn, marginIn, cropMarks (bool), allowRotate
  *  duplex: for 'repeat', page 2 of the source is the back
  *  sheets: number of sheets for 'repeat'
+ *  creepIn: booklets — how far the innermost pages move toward the fold (outer sheet 0, in between pro rata)
+ *  mode 'cutstack': numbered tickets etc. — page order runs down each stack, so one cut gives piles in order
  */
 async function impose(src, opts) {
   const s = await loadSource(src);
@@ -122,13 +125,15 @@ async function impose(src, opts) {
       for (const [left, right] of sides) {
         const page = out.addPage([SW, SH]);
         const [eL, eR] = await embed([idx(left), idx(right)]);
-        if (eL) page.drawPage(eL, { x: ox - show * scale, y: oy - show * scale, xScale: scale, yScale: scale });
-        if (eR) page.drawPage(eR, { x: ox + cellW * scale - show * scale, y: oy - show * scale, xScale: scale, yScale: scale });
+        // creep: inner sheets stick out further once folded, so their pages move toward the spine
+        const cr = sheetsNeeded > 1 ? ((Number(opts.creepIn) || 0) * IN * sh) / (sheetsNeeded - 1) : 0;
+        if (eL) page.drawPage(eL, { x: ox - show * scale + cr, y: oy - show * scale, xScale: scale, yScale: scale });
+        if (eR) page.drawPage(eR, { x: ox + cellW * scale - show * scale - cr, y: oy - show * scale, xScale: scale, yScale: scale });
         if (marks) cropMarks(page, ox, oy, 2 * cellW * scale, cellH * scale, markOpts);
         if (marks) page.drawLine({ start: { x: ox + cellW * scale, y: oy + cellH * scale + 6 }, end: { x: ox + cellW * scale, y: oy + cellH * scale + 20 }, thickness: 0.3 });
       }
     }
-    info.sheets = sheetsNeeded; info.perSheet = 4; info.scale = scale; info.blankPages = total - n;
+    info.sheets = sheetsNeeded; info.perSheet = 4; info.scale = scale; info.blankPages = total - n; info.creepIn = Number(opts.creepIn) || 0;
     return { pdf: Buffer.from(await out.save()), info };
   }
 
@@ -161,6 +166,16 @@ async function impose(src, opts) {
     await drawSheet(() => 0, false);
     if (hasBack) await drawSheet(() => 1, true);
     info.sheets = sheets; info.perSheet = g.n; info.total = g.n * sheets; info.duplex = hasBack;
+  } else if (opts.mode === 'cutstack') {
+    // cut & stack: page k goes on sheet (k mod sheets), cell floor(k / sheets) — stack the sheets, cut once,
+    // and every pile runs in order (tickets 1–100, 101–200, …)
+    const n = srcPages.length;
+    const sheetsNeeded = Math.ceil(n / g.n);
+    for (let sh = 0; sh < sheetsNeeded; sh++) {
+      await drawSheet((i) => { const k = i * sheetsNeeded + sh; return k < n ? k : null; }, false);
+    }
+    info.sheets = sheetsNeeded; info.perSheet = g.n;
+    info.piles = Array.from({ length: g.n }, (_, i) => ({ from: i * sheetsNeeded + 1, to: Math.min(n, (i + 1) * sheetsNeeded) })).filter((p) => p.from <= n);
   } else {
     // n-up: pages in order
     const n = srcPages.length;
@@ -171,8 +186,106 @@ async function impose(src, opts) {
     info.sheets = sheetsNeeded; info.perSheet = g.n;
   }
   info.cols = g.cols; info.rows = g.rows; info.rotated = g.rotated;
+  info.cutGuide = cutGuide(SW / IN, SH / IN, cells.map((c) => ({ x: c.x / IN, y: (SH - c.y - c.h) / IN, w: c.w / IN, h: c.h / IN })));
   info.cells = cells.map((c) => ({ x: c.x / IN, y: (SH - c.y - c.h) / IN, w: c.w / IN, h: c.h / IN }));
   return { pdf: Buffer.from(await out.save()), info };
 }
 
-module.exports = { impose, bestGrid, loadSource };
+/**
+ * Guillotine cutting guide for a gang-up: where to cut, in order, measured from the back gauge.
+ * cells in inches from the sheet's top-left. → [{ step, text }]
+ */
+function cutGuide(sheetW, sheetH, cells) {
+  if (!cells.length) return [];
+  const r3 = (v) => Math.round(v * 1000) / 1000;
+  const fmt = (v) => `${r3(v)}″`;
+  const xs = [...new Set(cells.flatMap((c) => [r3(c.x), r3(c.x + c.w)]))].sort((a, b) => a - b);
+  const ys = [...new Set(cells.flatMap((c) => [r3(c.y), r3(c.y + c.h)]))].sort((a, b) => a - b);
+  const top = ys[0], bottom = ys[ys.length - 1], left = xs[0], right = xs[xs.length - 1];
+  const steps = [];
+  steps.push(`Sheet ${fmt(sheetW)} × ${fmt(sheetH)}, printed side up, top edge away from you.`);
+  steps.push(`Trim the top waste: cut ${fmt(top)} down from the top edge.`);
+  if (sheetH - bottom > 0.01) steps.push(`Trim the bottom waste: cut ${fmt(sheetH - bottom)} up from the bottom edge.`);
+  if (ys.length > 2) steps.push(`Cut the rows, each measured from the trimmed top edge: ${ys.slice(1, -1).map((y) => fmt(y - top)).join(', ')}.`);
+  steps.push(`Stack the strips, turn 90° and trim the left waste: ${fmt(left)} in from the left edge${sheetW - right > 0.01 ? `, and the right waste: ${fmt(sheetW - right)} in from the right edge` : ''}.`);
+  if (xs.length > 2) steps.push(`Cut the columns, each measured from the trimmed left edge: ${xs.slice(1, -1).map((x) => fmt(x - left)).join(', ')}.`);
+  steps.push(`Done: ${cells.length} pieces of ${fmt(cells[0].w)} × ${fmt(cells[0].h)} per sheet.`);
+  return steps.map((text, k) => ({ step: k + 1, text }));
+}
+
+/**
+ * Auto bleed for art that came without any: every page grows by bleedIn on each side, filled by mirroring
+ * the edge of the art ('mirror') or by enlarging the art very slightly ('stretch'). Vector stays vector.
+ */
+async function addBleed(pdfBytes, bleedIn, how = 'mirror') {
+  const { pushGraphicsState, popGraphicsState, rectangle, clip, endPath } = require('pdf-lib');
+  const src = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
+  const out = await PDFDocument.create();
+  out.setCreator('InkSign');
+  const b = Math.max(0, Number(bleedIn) || 0) * IN;
+  const pages = src.getPages();
+  const embs = await out.embedPages(pages);
+  pages.forEach((p, i) => {
+    const w = p.getWidth(), h = p.getHeight();
+    const page = out.addPage([w + 2 * b, h + 2 * b]);
+    const e = embs[i];
+    if (how === 'stretch') {
+      page.drawPage(e, { x: 0, y: 0, width: w + 2 * b, height: h + 2 * b });
+      return;
+    }
+    const strip = (x, y, sw, sh, draw) => { page.pushOperators(pushGraphicsState(), rectangle(x, y, sw, sh), clip(), endPath()); draw(); page.pushOperators(popGraphicsState()); };
+    // mirrored copies around the art, each clipped to its bleed strip (corners from the diagonal copies)
+    strip(0, b, b, h, () => page.drawPage(e, { x: b, y: b, xScale: -1, yScale: 1 }));                 // left
+    strip(w + b, b, b, h, () => page.drawPage(e, { x: b + 2 * w, y: b, xScale: -1, yScale: 1 }));     // right
+    strip(b, 0, w, b, () => page.drawPage(e, { x: b, y: b, xScale: 1, yScale: -1 }));                 // bottom
+    strip(b, h + b, w, b, () => page.drawPage(e, { x: b, y: b + 2 * h, xScale: 1, yScale: -1 }));     // top
+    strip(0, 0, b, b, () => page.drawPage(e, { x: b, y: b, xScale: -1, yScale: -1 }));
+    strip(w + b, 0, b, b, () => page.drawPage(e, { x: b + 2 * w, y: b, xScale: -1, yScale: -1 }));
+    strip(0, h + b, b, b, () => page.drawPage(e, { x: b, y: b + 2 * h, xScale: -1, yScale: -1 }));
+    strip(w + b, h + b, b, b, () => page.drawPage(e, { x: b + 2 * w, y: b + 2 * h, xScale: -1, yScale: -1 }));
+    page.drawPage(e, { x: b, y: b, width: w, height: h });
+  });
+  return Buffer.from(await out.save());
+}
+
+/**
+ * Front-to-back alignment (Fiery image shift): move the printing on fronts and backs by a few mm so the
+ * two sides line up. shift = { fx, fy, bx, by } in mm (+x right, +y up). Odd output pages are backs.
+ */
+async function shiftPages(pdfBytes, shift, duplex) {
+  const MMPT = 72 / 25.4;
+  const src = await PDFDocument.load(pdfBytes);
+  const out = await PDFDocument.create();
+  out.setCreator('InkSign');
+  const pages = src.getPages();
+  const embs = await out.embedPages(pages);
+  pages.forEach((p, i) => {
+    const back = duplex && i % 2 === 1;
+    const dx = (Number(back ? shift.bx : shift.fx) || 0) * MMPT, dy = (Number(back ? shift.by : shift.fy) || 0) * MMPT;
+    const page = out.addPage([p.getWidth(), p.getHeight()]);
+    page.drawPage(embs[i], { x: dx, y: dy, width: p.getWidth(), height: p.getHeight() });
+  });
+  return Buffer.from(await out.save());
+}
+
+/** A sheet to measure front/back alignment: a centred cross and rulers, the same on both sides */
+async function alignmentSheet(wPt, hPt) {
+  const { StandardFonts } = require('pdf-lib');
+  const out = await PDFDocument.create();
+  const font = await out.embedFont(StandardFonts.Helvetica);
+  for (const side of ['FRONT', 'BACK']) {
+    const page = out.addPage([wPt, hPt]);
+    const cx = wPt / 2, cy = hPt / 2, k = rgb(0, 0, 0);
+    page.drawLine({ start: { x: cx, y: 18 }, end: { x: cx, y: hPt - 18 }, thickness: 0.4, color: k });
+    page.drawLine({ start: { x: 18, y: cy }, end: { x: wPt - 18, y: cy }, thickness: 0.4, color: k });
+    for (let mm = -20; mm <= 20; mm++) {
+      const d = mm * (72 / 25.4), len = mm % 5 === 0 ? 10 : 5;
+      page.drawLine({ start: { x: cx + d, y: cy - len }, end: { x: cx + d, y: cy + len }, thickness: 0.3, color: k });
+      page.drawLine({ start: { x: cx - len, y: cy + d }, end: { x: cx + len, y: cy + d }, thickness: 0.3, color: k });
+    }
+    page.drawText(`${side} — hold the sheet up to the light. How far is the back cross from the front cross? (ticks are 1 mm)`, { x: 24, y: hPt - 30, size: 8, font });
+  }
+  return Buffer.from(await out.save());
+}
+
+module.exports = { impose, bestGrid, loadSource, cutGuide, addBleed, shiftPages, alignmentSheet };

@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld('inksign', {
   catalog: () => ipcRenderer.invoke('catalog'),
   vdp: {
     build: (template, opts) => ipcRenderer.invoke('vdp:build', template, opts),
+    pickImageDir: () => ipcRenderer.invoke('vdp:pickImageDir'),
     openCsv: () => ipcRenderer.invoke('vdp:openCsv'),
   },
   proof: { send: (orderId, proof) => ipcRenderer.invoke('proof:send', orderId, proof) },
@@ -16,7 +17,7 @@ contextBridge.exposeInMainWorld('inksign', {
     removeProfile: (id) => ipcRenderer.invoke('color:removeProfile', id),
     profileBytes: (id) => ipcRenderer.invoke('color:profileBytes', id),
   },
-  library: {
+  clipart: {
     list: () => ipcRenderer.invoke('library:list'),
     save: (item) => ipcRenderer.invoke('library:save', item),
     remove: (id) => ipcRenderer.invoke('library:delete', id),
@@ -67,6 +68,18 @@ contextBridge.exposeInMainWorld('inksign', {
     list: () => ipcRenderer.invoke('history:list'),
     reprint: (id, deviceId) => ipcRenderer.invoke('history:reprint', id, deviceId),
   },
+  hpUsage: {
+    check: (opts) => ipcRenderer.invoke('hp:inkCheck', opts),
+    useFactor: (id, f) => ipcRenderer.invoke('hp:useFactor', id, f),
+  },
+  library: {
+    state: () => ipcRenderer.invoke('slib:state'),
+    pickFolder: () => ipcRenderer.invoke('slib:pickFolder'),
+    list: () => ipcRenderer.invoke('slib:list'),
+    save: (name, data, thumbSvg, meta, overwrite) => ipcRenderer.invoke('slib:save', name, data, thumbSvg, meta, overwrite),
+    open: (file) => ipcRenderer.invoke('slib:open', file),
+  },
+  support: { make: (info) => ipcRenderer.invoke('support:make', info) },
   backup: {
     state: () => ipcRenderer.invoke('backup:state'),
     pickFolder: () => ipcRenderer.invoke('backup:pickFolder'),
@@ -151,6 +164,8 @@ contextBridge.exposeInMainWorld('inksign', {
     exportPdf: (id, name) => ipcRenderer.invoke('srv:export', id, name),
     addPrinters: (opts) => ipcRenderer.invoke('srv:addPrinters', opts),
     firewall: () => ipcRenderer.invoke('srv:firewall'),
+    // Xerox tools: x('live'), x('meterLog'), x('swatchPrint', {...}), x('calBuild', {...}), x('save', patch)…
+    x: (fn, ...args) => ipcRenderer.invoke('srv:x', fn, ...args),
     onChange: (cb) => { const h = (_e, j) => cb(j); ipcRenderer.on('srv:changed', h); return () => ipcRenderer.removeListener('srv:changed', h); },
   },
   // Learn from Flexi (capture what Flexi sends a machine)
@@ -201,6 +216,7 @@ contextBridge.exposeInMainWorld('inksign', {
     pdfBytes: (scene, cut) => ipcRenderer.invoke('design:pdfBytes', scene, cut),
     saveProof: (scene, info) => ipcRenderer.invoke('design:saveProof', scene, info),
     pagesPdf: (scenes, cut, title) => ipcRenderer.invoke('design:pagesPdf', scenes, cut, title),
+    checkFonts: (base64, ext) => ipcRenderer.invoke('fonts:check', base64, ext),
     autosave: (data) => ipcRenderer.invoke('design:autosave', data),
     recover: () => ipcRenderer.invoke('design:recover'),
     dropRecovery: () => ipcRenderer.invoke('design:dropRecovery'),
@@ -231,6 +247,8 @@ contextBridge.exposeInMainWorld('inksign', {
     move: (id, where) => ipcRenderer.invoke('jobs:move', id, where),
     reassign: (id, deviceId) => ipcRenderer.invoke('jobs:reassign', id, deviceId),
     reprint: (id) => ipcRenderer.invoke('jobs:reprint', id),
+    cutShapes: (id) => ipcRenderer.invoke('jobs:cutShapes', id),
+    recutPart: (id, indices) => ipcRenderer.invoke('jobs:recutPart', id, indices),
     pause: (deviceId, paused) => ipcRenderer.invoke('jobs:pause', deviceId, paused),
     cancelWaiting: (deviceId) => ipcRenderer.invoke('jobs:cancelWaiting', deviceId),
     thumb: (name) => ipcRenderer.invoke('jobs:thumb', name),

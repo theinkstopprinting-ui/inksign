@@ -2,6 +2,7 @@
 // RIP and Print, Print & Cut, and Job Info. (Cut / Plot is the Send to be Cut window, CutWindow.jsx.)
 import React, { useEffect, useMemo, useState } from 'react';
 import { MM, UNIT } from './Panels.jsx';
+import { planSegments } from '../../lib/segments.js';
 import { jobBarcode } from '../../lib/jobBarcode.js';
 
 const api = window.inksign;
@@ -152,7 +153,16 @@ export function PrintCutDialog({ devices, doc, sceneFor, cutPaths, onClose, onSe
   const hp = isHp ? wideMedia.find((m) => m.name === hpPreset) : null;
   const marks = { margin: marginIn * MM, size: markIn * MM, thickness: titan ? 1 : 0.5 };
   const clear = marks.margin + marks.size + 2;
-  const art = sceneFor(marks);
+  // Long roll: split into segments, each with its own marks (the old Print & Cut sheets screen's job)
+  const [segOn, setSegOn] = useState(recall('segOn') === 'on');
+  const [segIn, setSegIn] = useState(Number(recall('segIn')) || 48);
+  const seg = useMemo(() => {
+    if (!segOn || !cutPaths.length) return null;
+    const boxes = cutPaths.map((p) => ({ minY: Math.min(...p.map((q) => q.y)), maxY: Math.max(...p.map((q) => q.y)) }));
+    return planSegments(boxes, doc.page.h, { maxLenMm: Math.max(6, segIn) * MM, clearMm: clear + 3 });
+  }, [segOn, segIn, cutPaths, doc.page.h, clear]);
+  const frameMarks = seg && seg.frames.length > 1 ? { ...marks, frames: seg.frames } : marks;
+  const art = sceneFor(frameMarks);
   const inMarks = art.items.length > 0;
   const tooClose = cutPaths.some((p) => p.some((q) => q.x < clear || q.y < clear || q.x > doc.page.w - clear || q.y > doc.page.h - clear));
   const print = async () => {
@@ -162,7 +172,7 @@ export function PrintCutDialog({ devices, doc, sceneFor, cutPaths, onClose, onSe
       if (useCode && cutPaths.length) {
         no = await api.printcut.newJobNo();
         const barcode = jobBarcode(doc.page, marks, no);
-        if (barcode) out = sceneFor({ ...marks, barcode }); else no = '';
+        if (barcode) out = sceneFor({ ...frameMarks, barcode }); else no = '';
       }
       if (colorize) out = await colorize(out, printer);
       await api.design.print(printer.id, out, { name: `${name} (print)`, keepCutLines: printer.driver === 'flexi-hotfolder', hpMediaId: hp?.hpMediaId, hpModeKey: hp?.hpModeKey });
@@ -177,9 +187,12 @@ export function PrintCutDialog({ devices, doc, sceneFor, cutPaths, onClose, onSe
   const cut = async () => {
     setErr(''); setBusy(true);
     try {
-      await api.printcut.cut(cutter.id, { name, sheetW: doc.page.w, sheetH: doc.page.h, cutPaths, marks, inkflow: inkflow ? { ...inkflow, status: 'cut' } : undefined });
+      const frames = seg && seg.frames.length > 1 ? seg.frames : null;
+      const frameCuts = frames ? frames.map((_, k) => cutPaths.filter((_, i) => seg.of[i] === k)) : null;
+      await api.printcut.cut(cutter.id, { name, sheetW: doc.page.w, sheetH: doc.page.h, cutPaths, marks, frames, frameCuts, inkflow: inkflow ? { ...inkflow, status: 'cut' } : undefined });
+      remember('segOn', segOn ? 'on' : 'off'); remember('segIn', String(segIn));
       remember('cutter', cutter.id);
-      onSent(`Contour cut for “${name}” sent to ${cutter.name}`);
+      onSent(seg && seg.frames.length > 1 ? `Contour cut for “${name}” sent in ${seg.frames.length} segments — after each one, feed to the next, scan its marks and press Release in the queue` : `Contour cut for “${name}” sent to ${cutter.name}`);
       onClose();
     } catch (e) { setErr(e.message); } finally { setBusy(false); }
   };
@@ -192,6 +205,12 @@ export function PrintCutDialog({ devices, doc, sceneFor, cutPaths, onClose, onSe
       )}
       <div className="dz-form">
         <label className="dz-field"><span>Job name</span><input type="text" value={name} onChange={(e) => setName(e.target.value)} /></label>
+        <label className="check" style={{ gridColumn: '1 / -1' }}><input type="checkbox" checked={segOn} onChange={(e) => setSegOn(e.target.checked)} /> Long roll — print and cut in segments, each with its own four marks</label>
+        {segOn && (
+          <label className="dz-field"><span>Longest segment</span><div className="input-unit"><input type="number" min={6} step={6} value={segIn} onChange={(e) => setSegIn(Number(e.target.value) || 48)} /><em>in</em></div>
+            <small className={seg?.problems.length ? 'error' : 'muted'}>{seg ? (seg.problems[0] || `${seg.frames.length} segment${seg.frames.length > 1 ? 's' : ''}: ${seg.frames.map((f) => `${(f.h / MM).toFixed(1)}″`).join(', ')}`) : 'Add cut lines first'}</small>
+          </label>
+        )}
         <label className="dz-field"><span>Printer</span><select value={printer?.id || ''} onChange={(e) => setPrinterId(e.target.value)}>{printers.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
         {isHp && (
           <label className="dz-field"><span>HP media preset</span>

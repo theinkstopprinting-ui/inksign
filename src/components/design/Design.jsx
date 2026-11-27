@@ -25,6 +25,8 @@ import Canvas from './Canvas.jsx';
 import { PageProps, ObjectProps, FillStroke, ObjectList, SIGN_SWATCHES, PAGE_PRESETS, MM, setUnits } from './Panels.jsx';
 import Icon from './icons.jsx';
 import ContourPanel from './ContourPanel.jsx';
+import { VINYL_LIBRARIES } from '../../lib/vinylColors.js';
+import { SYMBOLS, LAYOUTS } from '../../lib/symbols.js';
 import AlignTest from './AlignTest.jsx';
 import { TEMPLATES, templateSetup } from '../../lib/templates.js';
 import { preflightDoc } from '../../lib/docPreflight.js';
@@ -33,7 +35,7 @@ import * as PG from '../../lib/pages.js';
 import { ParamDialog, PrintCutDialog, JobInfo, Modal } from './Dialogs.jsx';
 import CutWindow from '../CutWindow.jsx';
 import ProofButton from '../ProofButton.jsx';
-import { imageToCmyk, printerProfile } from '../../lib/color.js';
+import { imageToCmyk, printerProfile, softProof } from '../../lib/color.js';
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 const api = window.inksign;
@@ -117,6 +119,7 @@ export default function Design({ devices, jobs = [], active, onJobsSent, incomin
   const [cursor, setCursor] = useState(null);
   const [textEdit, setTextEdit] = useState(null); // { id?: string, x, y, text }
   const [ghost, setGhost] = useState(null); // contour preview drawn on the page
+  const [palette, setPalette] = useState(() => loadJson('inksign.dz.palette', 'sign'));
   const traceCache = useRef(new Map());
   const [filePath, setFilePath] = useState(null);
   const [dirty, setDirty] = useState(false);
@@ -159,7 +162,16 @@ export default function Design({ devices, jobs = [], active, onJobsSent, incomin
   const commit = useCallback(() => { gesture.current = false; setDirty(true); force((n) => n + 1); }, []);
   const live = useCallback((d) => { docRef.current = d; setDoc(d); }, []);
   /** apply(fn, coalesceKey): one undo step; repeated calls with the same key within 1.5 s share it */
+  // A design the customer approved is locked: the first change asks before going ahead
+  const lockOk = () => {
+    const a = docRef.current.approved;
+    if (!a || !a.locked) return true;
+    if (!window.confirm(`The customer approved this design${a.by ? ` (${a.by})` : ''} on ${new Date(a.at).toLocaleDateString()}. Change it anyway? It will no longer match the approved proof.`)) return false;
+    docRef.current = { ...docRef.current, approved: { ...a, locked: false } };
+    return true;
+  };
   const apply = useCallback((fn, key) => {
+    if (!lockOk()) return;
     const now = Date.now();
     const same = key && lastKey.current.key === key && now - lastKey.current.t < 1500;
     if (!same) hist.current.push(docRef.current);
@@ -169,6 +181,7 @@ export default function Design({ devices, jobs = [], active, onJobsSent, incomin
   }, []);
   /** run an effect that returns { doc, ids } */
   const fx = (fn) => {
+    if (!lockOk()) return null;
     try {
       hist.current.push(docRef.current);
       const r = fn(docRef.current);
@@ -307,7 +320,11 @@ export default function Design({ devices, jobs = [], active, onJobsSent, incomin
               setTimeout(() => canvas.current?.fit(), 30);
             } else addImported(r.objs, f.name, { center: true });
             if (r.notes.length) flash(`${f.name}: ${r.notes.join(' · ')}`);
-            if (r.pages > 1) setDialog({ kind: 'pdfpages', file: f, pages: r.pages });
+            // missing fonts: not embedded and not on this PC → they came in as a stand-in font
+            let missing = [];
+            try { missing = (await api.design.checkFonts(f.base64, f.ext)).filter((x) => !x.embedded && !x.installed); } catch { /* can't read its fonts */ }
+            if (missing.length) setDialog({ kind: 'fonts', file: f.name, list: missing, pages: r.pages > 1 ? { file: f, pages: r.pages } : null });
+            else if (r.pages > 1) setDialog({ kind: 'pdfpages', file: f, pages: r.pages });
           }
         } catch (e) { flash(`${f.name}: ${e.message}`); }
       }
@@ -359,8 +376,9 @@ export default function Design({ devices, jobs = [], active, onJobsSent, incomin
   const dup = () => { if (!needSel()) return; const r = D.duplicate(docRef.current, sel); hist.current.push(docRef.current); live(r.doc); setSel(r.ids); setDirty(true); };
 
   // ---- color from swatches ----
-  const setFillColor = (c) => {
-    if (!selObjs.length) { setOpts((o) => ({ ...o, newFill: c ? { type: 'solid', color: c } : { type: 'none' } })); flash(c ? 'New shapes will use this fill' : 'New shapes will have no fill'); return; }
+  const setFillColor = (c, vinyl) => {
+    if (vinyl && selObjs.length) { apply((d) => D.update(d, sel, (o) => (o.type === 'image' ? {} : { fill: { type: 'solid', color: c, vinyl }, cut: false }))); flash(vinyl); return; }
+    if (!selObjs.length) { setOpts((o) => ({ ...o, newFill: c ? { type: 'solid', color: c, ...(vinyl ? { vinyl } : {}) } : { type: 'none' } })); flash(c ? `New shapes will use ${vinyl || 'this fill'}` : 'New shapes will have no fill'); return; }
     apply((d) => D.update(d, sel, (o) => (o.type === 'image' ? {} : { fill: c ? { type: 'solid', color: c } : { type: 'none' }, cut: false })));
   };
   const setStrokeColor = (c) => {
@@ -407,6 +425,36 @@ export default function Design({ devices, jobs = [], active, onJobsSent, incomin
     importFiles(files).then(() => { setDirty(true); setTimeout(() => canvas.current?.fit(), 60); flash(`${incoming.label ? `Order ${incoming.label}: ` : ''}artwork opened — ${incoming.want === 'printcut' ? 'use Print & Cut when it is laid out' : incoming.want === 'studio' ? 'use Cut when it is laid out' : 'use Print when it is laid out'}`); });
   }, [incoming]);
 
+  // ---- proof approval from InkFlow: shown in the status bar; an approved design is locked ----
+  const [approval, setApproval] = useState(null);
+  useEffect(() => {
+    const ord = doc.order;
+    setApproval(null);
+    if (!ord?.orderId) return undefined;
+    let stop = false;
+    const check = async () => {
+      try {
+        const list = await api.inkflow.orders(ord.orderId);
+        const o = (list || []).find((x) => x.id === ord.orderId);
+        if (stop || !o) return;
+        const a = o.approval || null;
+        setApproval(a);
+        // an approval newer than the proof sent from here → lock this version
+        const sent = docRef.current.proofSent;
+        if (a && a.status === 'approved' && sent && a.respondedAt && new Date(a.respondedAt).getTime() >= sent.at && !docRef.current.approved) {
+          docRef.current = { ...docRef.current, approved: { at: new Date(a.respondedAt).getTime(), by: a.signer || '', sig: sent.sig, locked: true } };
+          setDoc(docRef.current); setDirty(true);
+          flash(`Order ${ord.label}: the customer approved the proof${a.signer ? ` (${a.signer})` : ''} — the design is locked`);
+        }
+        if (a && a.status === 'revisions_requested' && sent && a.respondedAt && new Date(a.respondedAt).getTime() >= sent.at) flash(`Order ${ord.label}: the customer asked for changes${a.notes ? ` — “${a.notes.slice(0, 120)}”` : ''}`);
+      } catch { /* InkFlow offline */ }
+    };
+    check();
+    const t = setInterval(check, 120000);
+    return () => { stop = true; clearInterval(t); };
+  }, [doc.order?.orderId, tabId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const changedSinceApproval = doc.approved && doc.approved.sig !== designSig(doc);
+
   // ---- labor timer for the order this design belongs to (shows in the status bar) ----
   const [timers, setTimers] = useState({ running: [] });
   const loadTimers = useCallback(() => api.timers.list().then(setTimers).catch(() => {}), []);
@@ -430,6 +478,173 @@ export default function Design({ devices, jobs = [], active, onJobsSent, incomin
     } catch (e) { flash(e.message); }
   };
   const [autoTimer, setAutoTimer] = useState(() => loadJson('inksign.dz.autoTimer', true));
+
+  // ---- gang sheets: several designs (each with its own order) nested on one sheet ----
+  // What gets reported to InkFlow: one order, or every order on a gang sheet with its share of the sheet
+  const orderLink = (d) => {
+    if (d.gang && d.gang.length) {
+      const total = d.gang.reduce((s, g) => s + g.area, 0) || 1;
+      const list = d.gang.filter((g) => g.order).map((g) => ({ orderId: g.order.orderId, itemId: g.order.itemId, label: g.order.label, share: g.area / total }));
+      if (!list.length) return undefined;
+      return { ...list[0], also: list.slice(1), label: list.map((o) => o.label).join(', ') };
+    }
+    return d.order;
+  };
+  const allTabs = () => tabs.map((t) => ({ id: t.id, doc: t.id === tabId ? docRef.current : parked.current.get(t.id)?.doc })).filter((t) => t.doc);
+  const makeGang = ({ picks, widthMm, gapMm }) => {
+    const units = [];
+    const tagged = [];
+    for (const p of picks) {
+      const src = allTabs().find((t) => t.id === p.id)?.doc;
+      if (!src) continue;
+      const vis = src.objects.filter((o) => !o.hidden);
+      if (!vis.length) continue;
+      for (let c = 0; c < Math.max(1, p.copies); c++) {
+        const gid = D.newId();
+        const objs = vis.map((o) => ({ ...JSON.parse(JSON.stringify(o)), id: D.newId(), groupId: gid, gangOf: p.id }));
+        const b = D.selBounds(objs);
+        units.push({ id: units.length, ids: objs.map((o) => o.id), w: b.w, h: b.h, b, tab: p.id });
+        tagged.push(...objs);
+      }
+    }
+    if (!units.length) throw new Error('Pick designs that have something on them');
+    const margin = 12.7;
+    let out = { ...D.newDoc({ name: `Gang sheet — ${picks.length} jobs` }), page: { w: widthMm, h: 100, color: '#ffffff' }, objects: tagged };
+    const placed = nest(units.map((u) => ({ id: u.id, w: u.h, h: u.w })), widthMm - 2 * margin, { gap: gapMm, allowRotate: true });
+    if (placed.length < units.length) throw new Error('A design is wider than the sheet — make the sheet wider');
+    for (const pl of placed) {
+      const u = units[pl.id];
+      if (pl.rotated) out = D.rotateSel(out, u.ids, 90, { x: u.b.cx, y: u.b.cy });
+      const nb = D.selBounds(out.objects.filter((o) => u.ids.includes(o.id)));
+      out = D.move(out, u.ids, margin + pl.y - nb.minX, margin + pl.x - nb.minY);
+    }
+    const all = D.selBounds(out.objects);
+    out = { ...out, page: { ...out.page, h: Math.ceil((all.maxY + margin) / 6.35) * 6.35 } };
+    // each order's share of the sheet = the area of its pieces
+    out.gang = picks.map((p) => {
+      const src = allTabs().find((t) => t.id === p.id)?.doc;
+      const area = units.filter((u) => u.tab === p.id).reduce((s, u) => s + u.w * u.h, 0);
+      return { name: src?.name || 'Design', copies: p.copies, area, order: src?.order || null };
+    });
+    addTab(out, null, true);
+    setWelcome(false);
+    setTimeout(() => canvas.current?.fit(), 40);
+    const linked = out.gang.filter((g) => g.order).length;
+    flash(`Gang sheet ${(out.page.w / MM).toFixed(1)}″ × ${(out.page.h / MM).toFixed(1)}″ — ${units.length} pieces from ${picks.length} designs${linked ? `; costs split across ${linked} order${linked > 1 ? 's' : ''}` : ''}`);
+  };
+
+  // ---- soft proof: the design as the chosen printer will print it (View › Soft proof) ----
+  const [proofDev, setProofDev] = useState('');
+  const [proof, setProof] = useState(null);
+  const [proofNote, setProofNote] = useState('');
+  const proofCache = useRef(new Map());
+  useEffect(() => {
+    if (!proofDev) { setProof(null); setProofNote(''); return undefined; }
+    let stop = false;
+    const t = setTimeout(async () => {
+      try {
+        const prof = printerProfile(await api.settings.get(), proofDev);
+        if (!prof) { setProof(null); setProofNote('No profile picked for that printer on the Color page'); return; }
+        const key = (s) => `${prof.profileId}|${prof.intent}|${s}`;
+        const colors = new Map(), images = new Map();
+        const hexes = new Set();
+        for (const o of doc.objects) {
+          if (o.fill?.color) hexes.add(o.fill.color.toLowerCase());
+          if (o.fill?.color2) hexes.add(o.fill.color2.toLowerCase());
+          if (o.stroke?.color) hexes.add(o.stroke.color.toLowerCase());
+        }
+        hexes.add('#ffffff');
+        const list = [...hexes].filter((h) => /^#[0-9a-f]{6}$/.test(h));
+        const todo = list.filter((h) => !proofCache.current.has(key(h)));
+        if (todo.length) {
+          const px = new Uint8Array(todo.length * 4);
+          todo.forEach((h, i) => { px[i * 4] = parseInt(h.slice(1, 3), 16); px[i * 4 + 1] = parseInt(h.slice(3, 5), 16); px[i * 4 + 2] = parseInt(h.slice(5, 7), 16); px[i * 4 + 3] = 255; });
+          const r = await softProof(px, prof.profileId, Number(prof.intent) || 0);
+          todo.forEach((h, i) => proofCache.current.set(key(h), { hex: `#${[0, 1, 2].map((k) => r.rgba[i * 4 + k].toString(16).padStart(2, '0')).join('')}`, out: !!r.gamut[i] }));
+        }
+        let outN = 0;
+        for (const h of list) { const v = proofCache.current.get(key(h)); colors.set(h, v.hex); if (v.out) outN++; }
+        for (const o of doc.objects.filter((x) => x.type === 'image' && !x.hidden)) {
+          const k = key(`img:${o.src.length}:${o.src.slice(-48)}`);
+          if (!proofCache.current.has(k)) {
+            const img = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = o.src; });
+            const sc = Math.min(1, 900 / Math.max(img.naturalWidth, img.naturalHeight));
+            const cv = document.createElement('canvas'); cv.width = Math.max(1, Math.round(img.naturalWidth * sc)); cv.height = Math.max(1, Math.round(img.naturalHeight * sc));
+            const cx = cv.getContext('2d'); cx.drawImage(img, 0, 0, cv.width, cv.height);
+            const data = cx.getImageData(0, 0, cv.width, cv.height);
+            const r = await softProof(new Uint8Array(data.data.buffer.slice(0)), prof.profileId, Number(prof.intent) || 0);
+            data.data.set(r.rgba); cx.putImageData(data, 0, 0);
+            proofCache.current.set(k, cv.toDataURL('image/png'));
+          }
+          images.set(o.src, proofCache.current.get(k));
+        }
+        if (stop) return;
+        setProof({ colors, images });
+        setProofNote(`Soft proof: ${prof.profile.name}${outN ? ` — ${outN} color${outN > 1 ? 's' : ''} can't be printed exactly` : ''}`);
+      } catch (e) { if (!stop) { setProof(null); setProofNote(`Soft proof failed: ${e.message}`); } }
+    }, 250);
+    return () => { stop = true; clearTimeout(t); };
+  }, [proofDev, doc.objects]);
+
+  // ---- sign symbols & text layouts (Objects › Sign symbols) ----
+  const placeAt = () => ({ x: doc.page.w / 2, y: doc.page.h / 2 }); // the middle of the page
+  const addSymbol = (s) => {
+    const size = Math.min(doc.page.w, doc.page.h) * 0.3;
+    const k = size / 100;
+    const at = placeAt();
+    const gid = D.newId();
+    const objs = s.parts().map((part, i) => {
+      const paths = part.paths.map((p) => p.map((q) => ({ x: at.x - size / 2 + q.x * k, y: at.y - size / 2 + q.y * k })));
+      return { ...D.shapeFromPaths(paths, { name: `${s.name}${i ? ` (${i + 1})` : ''}`, fill: { type: 'solid', color: part.color || s.color || '#111111' }, stroke: { color: null, width: 0 }, fillRule: 'evenodd' }), groupId: gid };
+    });
+    apply((d) => ({ ...d, objects: [...d.objects, ...objs] }));
+    setSel(objs.map((o) => o.id)); setDialog(null);
+    flash(`${s.name} added — it's ordinary shapes: resize, recolor, weld or cut it like anything else`);
+  };
+  const addLayout = async (l) => {
+    if (!defaultFont) { flash('No font found'); return; }
+    const at = placeAt();
+    const scale = Math.min(doc.page.w, doc.page.h) / 300;
+    const made = [];
+    let y = 0;
+    for (const [text, sizeMm] of l.lines) {
+      const o = await makeText({ x: 0, y: 0, text, font: defaultFont.file, fontName: defaultFont.name, sizeMm: sizeMm * Math.max(0.4, scale), fill: { type: 'solid', color: '#111111' } });
+      made.push({ o, y });
+      y += o.h + sizeMm * Math.max(0.4, scale) * 0.35;
+    }
+    const total = y;
+    const gid = D.newId();
+    const objs = made.map(({ o, y: oy }) => ({ ...o, groupId: gid, x: at.x - o.w / 2, y: at.y - total / 2 + oy }));
+    apply((d) => ({ ...d, objects: [...d.objects, ...objs] }));
+    setSel(objs.map((o) => o.id)); setDialog(null);
+    flash(`${l.name} layout added — double-click any line to change the wording`);
+  };
+
+  // ---- shared design library (Nextcloud folder every PC sees) ----
+  const thumbSvg = (d) => {
+    // the design as a small SVG picture; big embedded photos are left out to keep it light
+    const svg = toSvg({ ...d, objects: d.objects.filter((o) => !o.hidden && !(o.type === 'image' && o.src.length > 250000)) });
+    return svg.length < 400000 ? svg : null;
+  };
+  const saveToLibrary = async () => {
+    const st = await api.library.state();
+    if (!st.folder) { setDialog({ kind: 'library' }); flash('Pick the shared library folder first'); return; }
+    try {
+      const d = PG.syncPages(docRef.current);
+      const f = await api.library.save(d.name, { kind: 'inksign-design', version: 1, doc: d }, thumbSvg(d), { order: d.order?.label || '', w: d.page.w, h: d.page.h });
+      setFilePath(f); setDirty(false);
+      flash(`Saved to the shared library: ${f}`);
+    } catch (e) { flash(e.message); }
+  };
+  const openFromLibrary = async (file) => {
+    try {
+      const r = await api.library.open(file);
+      if (!r.data || r.data.kind !== 'inksign-design') throw new Error('That is not an InkSign design');
+      if (isEmpty()) { hist.current = D.history(120); live(r.data.doc); setSel([]); setFilePath(r.path); setDirty(false); } else addTab(r.data.doc, r.path);
+      setWelcome(false); setDialog(null);
+      setTimeout(() => canvas.current?.fit(), 40);
+    } catch (e) { flash(e.message); }
+  };
 
   // ---- pages ----
   const pageScenes = () => PG.pagesOf(docRef.current).map((_, i) => toScene(PG.docForPage(docRef.current, i)));
@@ -524,12 +739,15 @@ export default function Design({ devices, jobs = [], active, onJobsSent, incomin
     const vis = d.objects.filter((o) => !o.hidden);
     const art = vis.filter((o) => !o.cut);
     const b = D.selBounds(art.length ? art : vis);
-    const colors = [...new Set(art.flatMap((o) => [o.fill?.type === 'solid' ? o.fill.color : null, o.stroke?.color && o.stroke.width > 0 ? o.stroke.color : null]).filter(Boolean))].map(colorName);
+    const colors = [...new Set(art.flatMap((o) => [o.fill?.type === 'solid' ? (o.fill.vinyl || colorName(o.fill.color)) : null, o.stroke?.color && o.stroke.width > 0 ? colorName(o.stroke.color) : null]).filter(Boolean))];
     return { scene: cropScene(toScene(d), b), info: { title: d.name, wMm: b.w, hMm: b.h, colors, order: d.order?.label || '' } };
   };
   const makeProof = async () => {
     if (!docRef.current.objects.some((o) => !o.hidden)) throw new Error('Nothing to proof yet');
     const p = proofOf();
+    // remember what was proofed, so an approval that comes back later can be matched to this version
+    docRef.current = { ...docRef.current, proofSent: { at: Date.now(), sig: designSig(docRef.current) } };
+    setDoc(docRef.current); setDirty(true);
     return { kind: 'design', name: `${docRef.current.name} proof.pdf`, note: 'Design proof from InkSign', payload: p };
   };
   const saveProof = async () => {
@@ -741,10 +959,10 @@ export default function Design({ devices, jobs = [], active, onJobsSent, incomin
     (v) => { if (!(v.n > 0)) throw new Error('Type a distance above 0'); setOpts((o) => ({ ...o, nudgeIn: v.n / MM })); });
   const menus = {
     File: [
-      ...pick('File', 'New', 'Open…', 'Save…'), ['New from template…', () => setDialog({ kind: 'templates' })], ['Close this design', () => closeTab(tabId)], null,
+      ...pick('File', 'New', 'Open…', 'Save…'), ['Open from the shared library…', () => setDialog({ kind: 'library' })], ['Save to the shared library', saveToLibrary], ['New from template…', () => setDialog({ kind: 'templates' })], ['Close this design', () => closeTab(tabId)], null,
       ...pick('File', 'Import…', 'Open PDF', null, 'Export PDF', 'Export EPS', 'Export SVG', null),
       sendCut, wizard, ...pick('File', 'RIP and Print…', 'RIP and Print the whole'), null,
-      ['RIP and Print all pages…', printAllPages, '', PG.pageCount(doc) < 2], ['Send proof to the customer (InkFlow)…', () => setDialog({ kind: 'proof' })], ['Save proof PDF…', saveProof], null, ...pick('File', 'Job info'),
+      ['Gang up open designs on one sheet…', () => setDialog({ kind: 'gang' }), '', tabs.length < 2], ['RIP and Print all pages…', printAllPages, '', PG.pageCount(doc) < 2], ['Send proof to the customer (InkFlow)…', () => setDialog({ kind: 'proof' })], ['Save proof PDF…', saveProof], null, ...pick('File', 'Job info'),
     ],
     Edit: base.Edit,
     View: [
@@ -778,7 +996,8 @@ export default function Design({ devices, jobs = [], active, onJobsSent, incomin
     ],
     Objects: [
       ...pick('Arrange', 'Group', 'Ungroup', null), ...pick('Edit', 'Duplicate'), ...pick('Arrange', 'Lock', 'Unlock all', 'Hide', 'Show all'), null,
-      ['Object list', () => setTab('objects')], ['Object properties', () => setTab('props')],
+      ['Object list', () => setTab('objects')], ['Object properties', () => setTab('props')], null,
+      ['Sign symbols & layouts…', () => setDialog({ kind: 'symbols' })],
     ],
     Effects: [
       ...pick('Effects', 'Outline…'),
@@ -824,7 +1043,7 @@ export default function Design({ devices, jobs = [], active, onJobsSent, incomin
     Tools: [
       sendCut, wizard, null, ...pick('Effects', 'Create cut contour…', 'Rectangle contour cut', 'Page contour cut'), null,
       [doc.marks ? 'Change registration marks…' : 'Place registration marks…', marksDlg], ['Remove registration marks', removeMarks, '', !doc.marks], null,
-      ['Long-roll print & cut (in segments)…', () => go && go('printcut')], ['Print & cut alignment test…', () => setDialog({ kind: 'align' })], ['Preflight…', () => setDialog({ kind: 'preflight', purpose: doc.objects.some((o) => o.cut) ? 'printcut' : 'print' })], null,
+      ['Print & cut alignment test…', () => setDialog({ kind: 'align' })], ['Preflight…', () => setDialog({ kind: 'preflight', purpose: doc.objects.some((o) => o.cut) ? 'printcut' : 'print' })], null,
       ...pick('Text', 'QR code', 'Barcode'), null, ['Nudge distance…', nudgeDlg], ...pick('View', 'Grid spacing'), ...pick('File', 'Job info'),
     ],
     Window: [
@@ -832,7 +1051,8 @@ export default function Design({ devices, jobs = [], active, onJobsSent, incomin
       ...tabs.map((t) => { const d = t.id === tabId ? doc : parked.current.get(t.id)?.doc; return [check(t.id === tabId, d?.name || 'Untitled'), () => switchTab(t.id)]; }),
     ],
     Help: [
-      ['Keyboard shortcuts…', () => setDialog({ kind: 'keys' })],
+      ['Keyboard shortcuts…', () => setDialog({ kind: 'keys' })], null,
+      ['Make a support file for Claude', async () => { try { const f = await api.support.make({ screen: 'Design & Cut', doc: { name: doc.name, objects: doc.objects.length, page: doc.page, pages: PG.pageCount(doc) } }); flash(`Support file saved: ${f} — attach it in the chat with Claude`); } catch (e) { flash(e.message); } }],
     ],
   };
   function caseAll(mode) {
@@ -1147,7 +1367,7 @@ export default function Design({ devices, jobs = [], active, onJobsSent, incomin
       {/* canvas */}
       <div className="dz-stage">
         <Canvas ref={canvas} units={unit} doc={doc} sel={sel} setSel={setSel} tool={tool} setTool={setTool} view={view} setView={setView}
-          ghost={tab === 'contour' ? ghost : null} opts={opts} shapeKind={shapeKind} live={live} begin={begin} commit={commit} onCursor={setCursor} wire={opts.wire} active={active}
+          proof={proof} ghost={tab === 'contour' ? ghost : null} opts={opts} shapeKind={shapeKind} live={live} begin={begin} commit={commit} onCursor={setCursor} wire={opts.wire} active={active}
           onTextAt={async (p) => { if (textEdit) { await commitTextEdit(); return; } setTextEdit({ x: p.x, y: p.y, text: '' }); }} onEditText={startEditText} onPick={pickFrom} />
         {textOverlay}
         {busy && <div className="dz-busy">{busy}</div>}
@@ -1210,9 +1430,17 @@ export default function Design({ devices, jobs = [], active, onJobsSent, incomin
       <div className="dz-palette" onContextMenu={(e) => e.preventDefault()}>
         <button className="dz-sw dz-sw-none" title="No fill (right-click: no outline)" onClick={() => setFillColor(null)} onContextMenu={(e) => { e.preventDefault(); setStrokeColor(null); }}>⌀</button>
         <button className="dz-sw dz-sw-cut" title="CutContour — make this a cut line" onClick={makeCut}>✂</button>
-        {[...SIGN_SWATCHES, ...MORE_SWATCHES, ...swatches.filter((c) => ![...SIGN_SWATCHES, ...MORE_SWATCHES].some(([x]) => x === c)).map((c) => [c, c])].map(([c, n]) => (
-          <button key={c} className="dz-sw" style={{ background: c }} title={`${n} (left: fill · right: outline)`} onClick={() => setFillColor(c)} onContextMenu={(e) => { e.preventDefault(); setStrokeColor(c); }} />
-        ))}
+        <select className="dz-pal-pick" value={palette} title="Color library: sign colors or a vinyl line" onChange={(e) => { setPalette(e.target.value); saveJson('inksign.dz.palette', e.target.value); }}>
+          <option value="sign">Sign</option>
+          {Object.keys(VINYL_LIBRARIES).map((k) => <option key={k} value={k}>{k.replace('Oracal ', 'O ')}</option>)}
+        </select>
+        {palette !== 'sign' && VINYL_LIBRARIES[palette]
+          ? VINYL_LIBRARIES[palette].map((v) => (
+            <button key={v.name} className="dz-sw" style={{ background: v.hex }} title={`${v.name} (screen color is close, not exact) — left: fill · right: outline`} onClick={() => setFillColor(v.hex, v.name)} onContextMenu={(e) => { e.preventDefault(); setStrokeColor(v.hex); }} />
+          ))
+          : [...SIGN_SWATCHES, ...MORE_SWATCHES, ...swatches.filter((c) => ![...SIGN_SWATCHES, ...MORE_SWATCHES].some(([x]) => x === c)).map((c) => [c, c])].map(([c, n]) => (
+            <button key={c} className="dz-sw" style={{ background: c }} title={`${n} (left: fill · right: outline)`} onClick={() => setFillColor(c)} onContextMenu={(e) => { e.preventDefault(); setStrokeColor(c); }} />
+          ))}
       </div>
 
       {/* view switches */}
@@ -1230,6 +1458,14 @@ export default function Design({ devices, jobs = [], active, onJobsSent, incomin
         <TB ic="snap" label="Snap" tip="Snap to guides, the page and other objects" on={!!(opts.snapGuides && opts.snapObjects)} act={() => setOpts((o) => { const on = !(o.snapGuides && o.snapObjects); return { ...o, snapGuides: on, snapObjects: on }; })} />
         <TB ic="snap" label="Snap to grid" tip="Snap to the grid" on={!!opts.snapGrid} act={() => setOpts((o) => ({ ...o, snapGrid: !o.snapGrid }))} />
         <TB ic="wire" label="Wireframe" tip="Outlines only (Ctrl+Shift+W)" on={!!opts.wire} act={() => setOpts((o) => ({ ...o, wire: !o.wire }))} />
+        <label className={`dz-proof ${proofDev ? 'on' : ''}`} title={proofNote || 'Show the colors as this printer will print them, with its profile from the Color page'}>
+          <Icon name="eyedropper" size={15} />
+          <select value={proofDev} onChange={(e) => setProofDev(e.target.value)}>
+            <option value="">Soft proof off</option>
+            {devices.filter((d) => d.kind === 'printer').map((d) => <option key={d.id} value={d.id}>Proof as {d.name}</option>)}
+          </select>
+        </label>
+        {proofNote && <span className="muted small dz-proof-note">{proofNote}</span>}
         <button className="dz-tb" title="Grid spacing" onClick={() => PD('grid', 'Grid', [{ key: 'g', label: 'Grid spacing', type: 'in', default: (opts.gridIn || 0.25) * MM }], (v) => setOpts((o) => ({ ...o, gridIn: Math.max(0.01, v.g / MM) })))}>Settings</button>
         <div className="dz-zoom">
           <TB ic="zoomOut" tip="Zoom out" act={() => canvas.current?.zoomBy(1 / 1.4)} />
@@ -1245,6 +1481,14 @@ export default function Design({ devices, jobs = [], active, onJobsSent, incomin
         <span><em>Page</em>{len(doc.page.w)} × {len(doc.page.h)}</span>
         <span><em>Objects</em>{doc.objects.length}</span>
         <span><em>Tool</em>{TOOLS.find((t) => t[0] === tool)?.[2].split(' — ')[0].replace(/ \(.\)$/, '')}</span>
+        {(approval || doc.approved) && (
+          <span className={`dz-approval ${doc.approved ? (changedSinceApproval ? 'changed' : 'ok') : approval?.status}`}
+            title={approval?.notes || ''}>
+            {doc.approved
+              ? (changedSinceApproval ? '⚠ Changed since it was approved' : `✓ Approved${doc.approved.by ? ` by ${doc.approved.by}` : ''}${doc.approved.locked ? ' · locked' : ''}`)
+              : approval.status === 'approved' ? '✓ Approved in InkFlow' : approval.status === 'revisions_requested' ? '✎ Changes asked for' : '… Proof waiting for the customer'}
+          </span>
+        )}
         {doc.order && (
           <span className="dz-timer">
             <em>Order {doc.order.label}</em>
@@ -1260,11 +1504,11 @@ export default function Design({ devices, jobs = [], active, onJobsSent, incomin
       {dialog?.kind === 'param' && <ParamDialog {...dialog} onClose={() => setDialog(null)} />}
       {dialog?.kind === 'printwin' && (
         <PrintWindow devices={devices} jobs={jobs} source={dialog.scene ? { scene: dialog.scene } : { pdfBase64: dialog.pdf }} previewPdfBase64={dialog.preview} jobSize={dialog.scene ? { w: dialog.scene.w, h: dialog.scene.h } : { w: dialog.w, h: dialog.h }}
-          name={dialog.scene ? doc.name : `${doc.name} (all ${PG.pageCount(doc)} pages)`} inkflow={doc.order} colorize={colorize} makeProof={makeProof} hasCutLines={!!dialog.scene && dialog.scene.items.some((i) => i.cut)} onClose={() => setDialog(null)} onSent={(t) => { flash(t); onJobsSent && onJobsSent(); }} />
+          name={dialog.scene ? doc.name : `${doc.name} (all ${PG.pageCount(doc)} pages)`} inkflow={orderLink(doc)} colorize={colorize} makeProof={makeProof} hasCutLines={!!dialog.scene && dialog.scene.items.some((i) => i.cut)} onClose={() => setDialog(null)} onSent={(t) => { flash(t); onJobsSent && onJobsSent(); }} />
       )}
-      {dialog?.kind === 'cut' && <CutWindow inkflow={doc.order} jobs={jobs} makeProof={makeProof} devices={devices} groupsFor={(what, onlySel) => cutGroups(docRef.current, what, onlySel ? sel : null)} hasCutLines={cutLines.length > 0} hasSelection={sel.length > 0} defaultName={doc.name} onClose={() => setDialog(null)} onSent={(m) => { flash(m); onJobsSent && onJobsSent(); }} />}
+      {dialog?.kind === 'cut' && <CutWindow inkflow={orderLink(doc)} jobs={jobs} makeProof={makeProof} devices={devices} groupsFor={(what, onlySel) => cutGroups(docRef.current, what, onlySel ? sel : null)} hasCutLines={cutLines.length > 0} hasSelection={sel.length > 0} defaultName={doc.name} onClose={() => setDialog(null)} onSent={(m) => { flash(m); onJobsSent && onJobsSent(); }} />}
       {dialog?.kind === 'printcut' && (
-        <PrintCutDialog devices={devices} doc={doc} inkflow={doc.order} colorize={colorize} sceneFor={(marks) => toScene(docRef.current, { marks })} cutPaths={cutLines} defaultName={doc.name}
+        <PrintCutDialog devices={devices} doc={doc} inkflow={orderLink(doc)} colorize={colorize} sceneFor={(marks) => toScene(docRef.current, { marks })} cutPaths={cutLines} defaultName={doc.name}
           onClose={() => setDialog(null)} onSent={(t) => flash(t)}
           onAddCut={() => { const all = doc.objects.filter((o) => !o.cut && !o.hidden).map((o) => o.id); if (all.length) fx((d) => FX.contourCut(d, all, { offsetMm: 1.5875 })); }} />
       )}
@@ -1272,6 +1516,45 @@ export default function Design({ devices, jobs = [], active, onJobsSent, incomin
         <Modal title="Send a proof to the customer" onClose={() => setDialog(null)} foot={<><button className="btn" onClick={saveProof}>Save proof PDF…</button><button className="btn" onClick={() => setDialog(null)}>Close</button></>}>
           <p className="muted">The art goes on a letter-size PDF with its finished size, colors, the date and a PROOF watermark, and is attached to the order in InkFlow, ready to send for approval from there.{doc.order ? ` This design is linked to order ${doc.order.label}.` : ' Pick the order next.'}</p>
           <ProofButton order={doc.order || null} makeProof={makeProof} label={doc.order ? `Attach the proof to order ${doc.order.label}` : 'Pick the order and attach the proof'} />
+        </Modal>
+      )}
+      {dialog?.kind === 'gang' && <GangDialog tabs={allTabs()} onClose={() => setDialog(null)} onMake={(o) => { try { makeGang(o); setDialog(null); } catch (e) { flash(e.message); } }} />}
+      {dialog?.kind === 'library' && <LibraryDialog onOpen={openFromLibrary} onClose={() => setDialog(null)} />}
+      {dialog?.kind === 'fonts' && (
+        <Modal title={`Fonts missing in ${dialog.file}`} onClose={() => setDialog(dialog.pages ? { kind: 'pdfpages', ...dialog.pages } : null)} foot={<button className="btn primary" onClick={() => setDialog(dialog.pages ? { kind: 'pdfpages', ...dialog.pages } : null)}>OK</button>}>
+          <p className="muted">These fonts aren't inside the file and aren't installed here, so that text came in using a stand-in font. Check the lettering before it's printed or cut. Install the font and open the file again, ask the customer for the file with text converted to outlines, or retype it with the closest font.</p>
+          <table className="table">
+            <thead><tr><th>Font in the file</th><th>Closest on this PC</th></tr></thead>
+            <tbody>{dialog.list.map((x) => <tr key={x.name}><td><b>{x.name}</b></td><td>{x.suggest || <span className="muted">nothing close</span>}</td></tr>)}</tbody>
+          </table>
+        </Modal>
+      )}
+      {dialog?.kind === 'symbols' && (
+        <Modal title="Sign symbols & layouts" wide onClose={() => setDialog(null)} foot={<button className="btn" onClick={() => setDialog(null)}>Close</button>}>
+          {[...new Set(SYMBOLS.map((s) => s.group))].map((g) => (
+            <div key={g} className="tp-group">
+              <div className="box-title">{g}</div>
+              <div className="sym-grid">
+                {SYMBOLS.filter((s) => s.group === g).map((s) => (
+                  <button key={s.id} className="sym-card" title={s.name} onClick={() => addSymbol(s)}>
+                    <svg viewBox="-4 -4 108 108">{s.parts().map((p, i) => <path key={i} d={p.paths.map((q) => `M${q.map((pt) => `${pt.x} ${pt.y}`).join('L')}Z`).join('')} fill={p.color || s.color || '#111'} fillRule="evenodd" />)}</svg>
+                    <span>{s.name}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+          <div className="tp-group">
+            <div className="box-title">Text layouts</div>
+            <div className="tp-grid">
+              {LAYOUTS.map((l) => (
+                <button key={l.id} className="tp-card" onClick={() => addLayout(l)}>
+                  <b>{l.name}</b><span className="muted small">{l.lines.map((x) => x[0]).join(' / ')}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+          <p className="muted small">The symbols are InkSign's own simple drawings for everyday signs. For signs that must meet a code (ADA, OSHA, MUTCD), check the required symbol, size and wording.</p>
         </Modal>
       )}
       {dialog?.kind === 'templates' && (
@@ -1357,6 +1640,77 @@ function PB({ label, mm, onCommit, unit = 'in' }) {
         onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur(); if (e.key === 'Escape') { setT(fmt(mm)); e.target.blur(); } }} />
       <em>{unit}</em>
     </label>
+  );
+}
+
+// A short fingerprint of what the design looks like (not pictures' pixels): to tell whether it changed
+// after the customer approved it.
+function designSig(d) {
+  const PGx = (x) => (x.sheets && x.sheets.length ? x.sheets.flatMap((s, i) => (i === (x.sheet || 0) ? x.objects : s.objects)) : x.objects);
+  const txt = PGx(d).map((o) => [o.type, Math.round(o.x * 10), Math.round(o.y * 10), Math.round(o.w * 10), Math.round(o.h * 10), Math.round(o.rot || 0), o.fill?.color || '', o.stroke?.color || '', o.text || '', o.cut ? 1 : 0, o.src ? o.src.length : 0, o.paths ? o.paths.length : 0].join(',')).join(';') + `|${Math.round(d.page.w)}x${Math.round(d.page.h)}`;
+  let h = 2166136261;
+  for (let i = 0; i < txt.length; i++) { h ^= txt.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 0).toString(36);
+}
+
+// Shared design library (File › Open from the shared library): every design saved to the Nextcloud folder,
+// newest first, with a picture, searchable by name or order number.
+function LibraryDialog({ onOpen, onClose }) {
+  const [st, setSt] = useState(null);
+  const [list, setList] = useState(null);
+  const [q, setQ] = useState('');
+  const load = async () => { const s = await api.library.state(); setSt(s); setList(s.folder ? await api.library.list() : []); };
+  useEffect(() => { load(); }, []);
+  const shown = (list || []).filter((x) => !q || `${x.name} ${x.order || ''} ${x.folder || ''}`.toLowerCase().includes(q.toLowerCase()));
+  return (
+    <Modal title="Shared design library" wide onClose={onClose} foot={<div className="row"><button className="btn" onClick={async () => { if (await api.library.pickFolder()) load(); }}>{st?.folder ? 'Change folder…' : 'Pick the folder…'}</button><button className="btn" onClick={onClose}>Close</button></div>}>
+      {!st ? null : !st.folder ? (
+        <p className="muted">Pick a folder inside Nextcloud (for example Nextcloud › InkSign › Designs). Every shop PC that points at the same synced folder sees the same designs. Then use File › Save to the shared library.</p>
+      ) : (
+        <>
+          <div className="row" style={{ marginBottom: 8 }}><input type="text" placeholder="Search by name or order number" value={q} onChange={(e) => setQ(e.target.value)} style={{ flex: 1 }} /><span className="muted small">{st.folder}</span></div>
+          {list === null && <p className="muted">Reading the folder…</p>}
+          {list && !shown.length && <p className="muted">{list.length ? 'Nothing matches.' : 'No designs saved here yet.'}</p>}
+          <div className="lib-grid">
+            {shown.slice(0, 300).map((x) => (
+              <button key={x.file} className="lib-card" onClick={() => onOpen(x.file)} title={x.file}>
+                <span className="lib-pic">{x.thumb ? <img alt="" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(x.thumb)}`} /> : null}</span>
+                <b>{x.name}</b>
+                <span className="muted small">{[x.order && `Order ${x.order}`, x.w && x.h && `${(x.w / MM).toFixed(1)}″ × ${(x.h / MM).toFixed(1)}″`, new Date(x.mtime).toLocaleDateString(), x.savedBy].filter(Boolean).join(' · ')}</span>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </Modal>
+  );
+}
+
+// Gang up open designs (File › Gang up…): pick the tabs and how many of each, and the sheet / roll width
+function GangDialog({ tabs, onClose, onMake }) {
+  const [picks, setPicks] = useState(() => Object.fromEntries(tabs.map((t) => [t.id, { on: t.doc.objects.length > 0, copies: 1 }])));
+  const [widthIn, setWidthIn] = useState(() => Number(loadJson('inksign.dz.gangWidth', 53)) || 53);
+  const [gapIn, setGapIn] = useState(0.25);
+  const set = (id, patch) => setPicks((p) => ({ ...p, [id]: { ...p[id], ...patch } }));
+  const chosen = tabs.filter((t) => picks[t.id]?.on);
+  return (
+    <Modal title="Gang up designs on one sheet" onClose={onClose} foot={<div className="row"><button className="btn" onClick={onClose}>Cancel</button>
+      <button className="btn primary" disabled={chosen.length < 1} onClick={() => { saveJson('inksign.dz.gangWidth', widthIn); onMake({ picks: chosen.map((t) => ({ id: t.id, copies: Math.max(1, Math.round(picks[t.id].copies) || 1) })), widthMm: widthIn * MM, gapMm: gapIn * MM }); }}>Make the gang sheet</button></div>}>
+      <p className="muted small">The open designs you tick are nested on one new sheet — print it on the HP or cut it in one go. Each design keeps its order: when the sheet is done, every order is marked and pays its share of the material, by area.</p>
+      <div className="gang-list">
+        {tabs.map((t) => (
+          <label key={t.id} className="gang-row">
+            <input type="checkbox" checked={!!picks[t.id]?.on} disabled={!t.doc.objects.length} onChange={(e) => set(t.id, { on: e.target.checked })} />
+            <span className="gang-name">{t.doc.name}{t.doc.order ? <em> · order {t.doc.order.label}</em> : null}{!t.doc.objects.length ? <em> · empty</em> : null}</span>
+            <input type="number" min={1} value={picks[t.id]?.copies || 1} onChange={(e) => set(t.id, { copies: parseInt(e.target.value, 10) || 1 })} title="How many" /> <span className="muted small">copies</span>
+          </label>
+        ))}
+      </div>
+      <div className="dz-form">
+        <label className="dz-field"><span>Sheet / roll width</span><div className="input-unit"><input type="number" step={1} value={widthIn} onChange={(e) => setWidthIn(Number(e.target.value) || 24)} /><em>in</em></div><small className="muted">53 for the HP 54″ roll, 23 for the Graphtec, 66 for the Titan</small></label>
+        <label className="dz-field"><span>Space between</span><div className="input-unit"><input type="number" step={0.0625} value={gapIn} onChange={(e) => setGapIn(Number(e.target.value) || 0)} /><em>in</em></div></label>
+      </div>
+    </Modal>
   );
 }
 

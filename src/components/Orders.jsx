@@ -4,19 +4,29 @@ const api = window.inksign;
 const clean = (m) => String(m || '').replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 
 // Checked top to bottom; the first match wins, so the most specific come first.
-const TARGETS = [
+export const TARGETS = [
   { id: 'printcut', label: 'Design & Cut — print & cut', kinds: ['sticker', 'label', 'print & cut', 'print and cut', 'contour', 'die-cut', 'die cut', 'kiss cut'] },
   { id: 'studio', label: 'Design & Cut — cut vinyl', kinds: ['vinyl', 'decal', 'lettering', 'heat transfer', 'htv', 'cut vinyl'] },
   { id: 'wide', label: 'Design & Cut — wide format print', kinds: ['banner', 'sign', 'rigid', 'coroplast', 'canvas', 'poster', 'wide', 'mesh'] },
   { id: 'press', label: 'Press (Xerox)', kinds: ['card', 'flyer', 'postcard', 'brochure', 'booklet', 'paper', 'xerox', 'menu'] },
 ];
 
-function guessTarget(item) {
+export function guessTarget(item) {
   const t = `${item.product || ''} ${item.name || ''} ${item.type || ''}`.toLowerCase();
   return (TARGETS.find((x) => x.kinds.some((k) => t.includes(k))) || TARGETS[2]).id;
 }
 
-const DONE = ['done', 'printed', 'cut'];
+export const DONE = ['done', 'printed', 'cut'];
+
+/** Open one order item's artwork where it's made (used by Orders and the Today board) */
+export async function openItem(openIn, order, item, target) {
+  const files = await api.inkflow.files(item.files || []);
+  openIn(target, {
+    files, item, order,
+    name: `${order.number} ${item.name || ''}`.trim(),
+    inkflow: { orderId: order.id, itemId: item.id, status: target === 'studio' || target === 'printcut' ? 'cut' : 'printed' },
+  });
+}
 
 export default function Orders({ openIn, focusOrder, goSettings }) {
   const [orders, setOrders] = useState(null);
@@ -45,12 +55,7 @@ export default function Orders({ openIn, focusOrder, goSettings }) {
     setBusy(`${order.id}:${item.id}`);
     setErr('');
     try {
-      const files = await api.inkflow.files(item.files || []);
-      openIn(target, {
-        files, item, order,
-        name: `${order.number} ${item.name || ''}`.trim(),
-        inkflow: { orderId: order.id, itemId: item.id, status: target === 'studio' ? 'cut' : target === 'printcut' ? 'cut' : 'printed' },
-      });
+      await openItem(openIn, order, item, target);
     } catch (e) { setErr(clean(e.message)); }
     setBusy('');
   };

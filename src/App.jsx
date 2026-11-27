@@ -2,10 +2,10 @@ import React, { useCallback, useEffect, useState } from 'react';
 import DevicesView from './components/DevicesView.jsx';
 import QueueView from './components/QueueView.jsx';
 import Design from './components/design/Design.jsx';
-import PrintCut from './components/PrintCut.jsx';
 import Press from './components/Press.jsx';
 import Usage from './components/Usage.jsx';
 import Orders from './components/Orders.jsx';
+import Today from './components/Today.jsx';
 import Settings from './components/Settings.jsx';
 import Mockup from './components/Mockup.jsx';
 import ColorPage from './components/ColorPage.jsx';
@@ -33,6 +33,7 @@ const NAV = [
     ['history', 'History', 'history', 'Finished jobs — reprint from here'],
   ] },
   { title: 'Shop', items: [
+    ['today', 'Today', 'queue', 'What to make today, by machine and due date'],
     ['orders', 'Orders', 'orders', 'InkFlow orders and artwork'],
     ['inventory', 'Rolls & stock', 'stock', 'Vinyl and media rolls'],
     ['mockup', 'Mockup', 'mockup', 'Show the customer how it will look'],
@@ -45,11 +46,8 @@ const NAV = [
   ] },
 ];
 const LABEL = Object.fromEntries(NAV.flatMap((g) => g.items.map(([id, label, , help]) => [id, { label, help }])));
-// Long rolls of stickers printed in segments, each with its own marks: opened from Design › Tools.
-Object.assign(LABEL, {
-  printcut: { label: 'Long-roll print & cut', help: 'Stickers down a long roll, in segments with their own marks' },
-});
-const FULL = ['design', 'printcut', 'press', 'mockup'];
+
+const FULL = ['design', 'press', 'mockup', 'today'];
 const NARROW_KEY = 'inksign.navNarrow';
 
 export default function App() {
@@ -188,9 +186,9 @@ export default function App() {
         {tab === 'home' && <Home devices={devices} statuses={statuses} jobs={jobs} userName={userState.current?.name} go={setTab} />}
         {/* The tools stay mounted so work isn't lost when you switch pages */}
         <div style={{ display: tab === 'design' ? 'contents' : 'none' }}><Design devices={devices} jobs={jobs} active={tab === 'design'} onJobsSent={() => {}} incoming={incoming} go={setTab} onDevicesChanged={reloadDevices} /></div>
-        <div style={{ display: tab === 'printcut' ? 'contents' : 'none' }}><PrintCut devices={devices} incoming={incoming} onDevicesChanged={reloadDevices} /></div>
         <div style={{ display: tab === 'press' ? 'contents' : 'none' }}><Press devices={devices} incoming={incoming} onJobsSent={() => setTab('queue')} onServerSent={() => setTab('server')} /></div>
         <div style={{ display: tab === 'mockup' ? 'contents' : 'none' }}><Mockup /></div>
+        {tab === 'today' && <Today jobs={jobs} devices={devices} openIn={openIn} />}
         {tab === 'orders' && <Orders openIn={openIn} focusOrder={focusOrder} goSettings={() => setTab('settings')} />}
         {tab === 'devices' && (
           <DevicesView catalog={catalog} devices={devices} reload={reloadDevices} jobs={jobs}

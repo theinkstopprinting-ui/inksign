@@ -43,6 +43,9 @@ export default function BackupCard() {
         <span className="muted small">{st.last ? `Last backup ${new Date(st.last.at).toLocaleString()}` : 'No backup yet'}</span>
       </div>
       {msg && <p className="small" style={{ marginTop: 6 }}>{msg}</p>}
+      <h2 className="card-title" style={{ marginTop: 18 }}>Support file</h2>
+      <p className="muted small">When something isn't working, make a support file and attach it in the chat with Claude: the app version, your machines and settings (passwords and secrets are left out), the last 200 jobs and the log.</p>
+      <button className="btn" onClick={async () => { try { const f = await api.support.make({ screen: 'Settings' }); setMsg(`Support file saved: ${f}`); } catch (e) { setMsg(clean(e.message)); } }}>Make a support file</button>
     </section>
   );
 }

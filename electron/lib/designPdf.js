@@ -129,7 +129,10 @@ async function buildDesignPdf(scene, { cut = 'spot', title } = {}) {
 
   if (scene.marks && scene.marks.size > 0 && cut !== 'only') {
     ops.push(op('q'), op('rg', [n(0), n(0), n(0)]));
-    for (const [x, y, w, h] of markRects(scene.w, scene.h, scene.marks)) ops.push(op('re', [X(x), n(H - (y + h) * PT), n(w * PT), n(h * PT)]), op('f'));
+    // long rolls: four marks per segment (scene.marks.frames), otherwise four round the page
+    for (const fr of scene.marks.frames && scene.marks.frames.length ? scene.marks.frames : [{ y0: 0, h: scene.h }]) {
+      for (const [x, y, w, h] of markRects(scene.w, scene.h, scene.marks, fr)) ops.push(op('re', [X(x), n(H - (y + h) * PT), n(w * PT), n(h * PT)]), op('f'));
+    }
     // job barcode beside the marks (see src/lib/jobBarcode.js)
     for (const [x, y, w, h] of (scene.marks.barcode && scene.marks.barcode.bars) || []) ops.push(op('re', [X(x), n(H - (y + h) * PT), n(w * PT), n(h * PT)]), op('f'));
     ops.push(op('Q'));

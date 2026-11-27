@@ -86,12 +86,14 @@ export function cutGroups(doc, what = 'auto', ids = null) {
   const art = objs.filter((o) => !o.cut);
   if (mode === 'all') return [{ name: 'All shapes', color: null, paths: art.flatMap(placedPaths) }];
   const m = new Map();
+  const names = new Map(); // a vinyl picked from a library keeps its name (Oracal 651 · 031 Red)
   for (const o of art) {
     const c = o.fill?.type === 'solid' ? o.fill.color : o.fill?.type !== 'none' && o.fill ? o.fill.color : o.stroke?.color || '#000000';
     if (!m.has(c)) m.set(c, []);
+    if (o.fill?.vinyl && !names.has(c)) names.set(c, o.fill.vinyl);
     m.get(c).push(...placedPaths(o));
   }
-  return [...m.entries()].map(([color, paths]) => ({ name: color, color, paths }));
+  return [...m.entries()].map(([color, paths]) => ({ name: names.get(color) || color, color, paths }));
 }
 
 /** One cutter panel per group, moved to the origin, in cut order (what jobs:sendCut takes) */

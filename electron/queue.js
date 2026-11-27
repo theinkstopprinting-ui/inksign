@@ -232,6 +232,29 @@ function reprint(id) {
   return again;
 }
 
+/** The shapes of a cut job, in the order they cut (for Re-cut part) */
+function cutShapes(id) {
+  const job = store.getJobs().find((j) => j.id === id);
+  if (!job || job.action !== 'paths') throw new Error('Only cut jobs can be re-cut in part');
+  if (!job.filePath || !require('fs').existsSync(job.filePath)) throw new Error('The cut file for this job is gone — send it again from Design & Cut');
+  const data = JSON.parse(require('fs').readFileSync(job.filePath, 'utf8'));
+  return Array.isArray(data) ? data : data.paths;
+}
+/** Re-cut only some shapes of a cut job (after a jam, a lifted corner or a power cut), same settings */
+function recutPart(id, indices) {
+  const job = store.getJobs().find((j) => j.id === id);
+  const fs = require('fs');
+  const data = JSON.parse(fs.readFileSync(job.filePath, 'utf8'));
+  const paths = Array.isArray(data) ? data : data.paths;
+  const keep = [...new Set(indices)].filter((i) => Number.isInteger(i) && i >= 0 && i < paths.length).sort((a, b) => a - b);
+  if (!keep.length) throw new Error('Pick the shapes to cut again');
+  const file = job.filePath.replace(/\.json$/i, '') + `-part${Date.now()}.json`;
+  // registered jobs keep their mark origin; plain jobs keep the start point they cut from the first time
+  const ov = Array.isArray(data) ? {} : { ...(data.overrides || {}) };
+  fs.writeFileSync(file, JSON.stringify({ paths: keep.map((i) => paths[i]), overrides: ov }));
+  return add({ deviceId: job.deviceId, action: 'paths', filePath: file, name: `${job.name.replace(/ \(re-cut.*\)$/, '')} (re-cut ${keep.length} of ${paths.length} shapes)`, meta: { ...(job.meta || {}), reprintOf: job.id, feet: 0, costCents: 0 } });
+}
+
 function retry(id) {
   const job = store.getJobs().find((j) => j.id === id);
   if (!job) return;
@@ -268,6 +291,6 @@ function clearFinished(deviceId) {
 }
 
 module.exports = {
-  init, add, retry, release, remove, clearFinished, setPaused, cancelWaiting, cancelJob, move, reassign, reprint,
+  init, add, retry, release, remove, clearFinished, setPaused, cancelWaiting, cancelJob, move, reassign, reprint, cutShapes, recutPart,
   canAbort, setDeviceNotifier, setUserSource, setThumbMaker,
 };

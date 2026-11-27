@@ -18,7 +18,40 @@ function fill(text, row) {
   return String(text || '').replace(/\{([^}]+)\}/g, (_m, k) => (row[k.trim()] ?? ''));
 }
 
-async function buildVdp({ template, rows, fields, widthIn, heightIn, bleedIn = 0 }) {
+// QR code as filled squares; top-left at (x, yTop) in points, size in points
+function drawQr(page, text, x, yTop, size, color) {
+  const qrcode = require('qrcode-generator');
+  const q = qrcode(0, 'M');
+  q.addData(unescape(encodeURIComponent(String(text))), 'Byte');
+  q.make();
+  const n = q.getModuleCount();
+  const m = size / n;
+  for (let r = 0; r < n; r++) {
+    let c = 0;
+    while (c < n) {
+      if (!q.isDark(r, c)) { c++; continue; }
+      let e = c;
+      while (e < n && q.isDark(r, e)) e++;
+      page.drawRectangle({ x: x + c * m, y: yTop - (r + 1) * m, width: (e - c) * m + 0.01, height: m + 0.01, color });
+      c = e;
+    }
+  }
+}
+
+// a picture for a record: the file named in the data, found in the chosen pictures folder
+function imageFile(imageDir, name) {
+  const path = require('path');
+  const fs = require('fs');
+  if (!imageDir || !name) return null;
+  const base = path.resolve(imageDir);
+  const f = path.resolve(base, String(name).trim());
+  if (!f.startsWith(base + path.sep)) return null; // stays inside the folder
+  if (fs.existsSync(f)) return f;
+  for (const ext of ['.jpg', '.jpeg', '.png', '.JPG', '.PNG']) if (fs.existsSync(f + ext)) return f + ext;
+  return null;
+}
+
+async function buildVdp({ template, rows, fields, widthIn, heightIn, bleedIn = 0, imageDir = null }) {
   if (!rows || !rows.length) throw new Error('No data rows.');
   if (rows.length > 5000) throw new Error('More than 5,000 rows — split the list.');
   const out = await PDFDocument.create();
@@ -46,6 +79,15 @@ async function buildVdp({ template, rows, fields, widthIn, heightIn, bleedIn = 0
     return fontCache[key];
   };
 
+  const imgCache = new Map();
+  const missing = new Set();
+  const embedImage = async (file) => {
+    if (imgCache.has(file)) return imgCache.get(file);
+    const bytes = require('fs').readFileSync(file);
+    const img = bytes[0] === 0x89 ? await out.embedPng(bytes) : await out.embedJpg(bytes);
+    imgCache.set(file, img);
+    return img;
+  };
   for (const row of rows) {
     const page = out.addPage([W, H]);
     if (bg) {
@@ -54,6 +96,24 @@ async function buildVdp({ template, rows, fields, widthIn, heightIn, bleedIn = 0
     }
     for (const f of fields || []) {
       const text = fill(f.text, row);
+      if (f.kind === 'qr') {
+        if (!text) continue;
+        const size = Math.max(0.3, Number(f.sizeIn) || 1) * 72;
+        drawQr(page, text, B + (Number(f.xIn) || 0) * 72, H - B - (Number(f.yIn) || 0) * 72, size, hexRgb(f.color));
+        continue;
+      }
+      if (f.kind === 'image') {
+        const file = imageFile(imageDir, text);
+        if (!file) { if (text) missing.add(text); continue; }
+        const img = await embedImage(file);
+        const bw = Math.max(0.2, Number(f.wIn) || 1) * 72, bh = Math.max(0.2, Number(f.hIn) || 1) * 72;
+        const k = Math.min(bw / img.width, bh / img.height);
+        const w = img.width * k, h = img.height * k;
+        const x = B + (Number(f.xIn) || 0) * 72 + (bw - w) / 2;
+        const yTop = H - B - (Number(f.yIn) || 0) * 72;
+        page.drawImage(img, { x, y: yTop - (bh + h) / 2, width: w, height: h });
+        continue;
+      }
       if (!text) continue;
       const fnt = await font(f);
       const size = Math.max(4, Number(f.sizePt) || 12);
@@ -64,7 +124,9 @@ async function buildVdp({ template, rows, fields, widthIn, heightIn, bleedIn = 0
       page.drawText(text, { x, y, size, font: fnt, color: hexRgb(f.color) });
     }
   }
-  return Buffer.from(await out.save());
+  const pdf = Buffer.from(await out.save());
+  pdf.missingImages = [...missing];
+  return pdf;
 }
 
 // Numbered rows: 1..N with optional padding (0042) — for tickets, raffle stubs, invoices.

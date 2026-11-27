@@ -70,7 +70,7 @@ function onFinished(job, dev) {
     const paper = ticket.jobPaper(require('../lib/ppd').loadPpd(dev.config?.model || 'xerox-7845'), p, ctx.store.getSettings().paperCatalog || []);
     cost = (paper.costPerSheet || 0) * (job.lastSheets || 0);
   } catch { /* no cost */ }
-  ctx.store.addUsage({ date: Date.now(), jobId: job.id, jobName: job.name, deviceName: dev.name, media: job.paperName, sheets: job.lastSheets || 0, mediaCost: Math.round(cost * 100) / 100, inkCost: 0 });
+  ctx.store.addUsage({ date: Date.now(), jobId: job.id, jobName: job.name, deviceName: dev.name, media: job.paperName, sheets: job.lastSheets || 0, mediaCost: Math.round(cost * 100) / 100, inkCost: job.clickCost || 0, clicks: job.clicks || null });
   // History page + device meters
   ctx.shop.onJobDone({
     id: job.id, name: job.name, deviceId: dev.id, deviceName: dev.name, action: 'server', status: 'done', message: job.message, user: job.user,
@@ -81,7 +81,7 @@ function onFinished(job, dev) {
   if (job.inkflow?.orderId && cfg.url && cfg.secret && cfg.autoReport !== false) {
     ctx.inkflow.reportStatus(cfg, job.inkflow.orderId, {
       itemId: job.inkflow.itemId, status: job.inkflow.status || 'printed', job: job.id, device: dev.name,
-      note: `${job.name} — ${job.lastSheets || '?'} sheets on ${dev.name} (InkSign Print Server)`, ...(cost ? { cost } : {}),
+      note: `${job.name} — ${job.lastSheets || '?'} sheets on ${dev.name} (InkSign Print Server)`, ...(cost + (job.clickCost || 0) ? { cost: Math.round((cost + (job.clickCost || 0)) * 100) / 100 } : {}),
     }).catch((e) => ctx.notice(`Couldn't update InkFlow: ${e.message}`));
   }
 }
@@ -167,9 +167,14 @@ async function addWindowsPrinters({ host, which = ['hold', 'print'] } = {}) {
     '  Add-PrinterDriver -Name $drv',
     '}',
   ];
-  for (const w of which) {
-    const port = w === 'hold' ? i.holdPort : i.printPort;
-    const name = w === 'hold' ? 'InkSign 7845 - Hold' : 'InkSign 7845 - Print';
+  const vps = (settings().virtualPrinters || []).filter((v) => Number(v.port));
+  const list = [...which, ...(which.includes('virtual') || which.length === 2 ? vps.map((v) => `vp:${v.id}`) : [])].filter((w) => w !== 'virtual');
+  const names = [];
+  for (const w of list) {
+    const vp = w.startsWith('vp:') ? vps.find((v) => `vp:${v.id}` === w) : null;
+    const port = vp ? Number(vp.port) : w === 'hold' ? i.holdPort : i.printPort;
+    const name = vp ? `InkSign 7845 - ${String(vp.name || 'Preset').replace(/[^\w .()&+-]/g, '').slice(0, 40)}` : w === 'hold' ? 'InkSign 7845 - Hold' : 'InkSign 7845 - Print';
+    names.push(name);
     const portName = `InkSign_${serverHost}_${port}`;
     lines.push(
       `if (-not (Get-PrinterPort -Name ${psq(portName)} -ErrorAction SilentlyContinue)) { Add-PrinterPort -Name ${psq(portName)} -PrinterHostAddress ${psq(serverHost)} -PortNumber ${port} }`,
@@ -180,12 +185,12 @@ async function addWindowsPrinters({ host, which = ['hold', 'print'] } = {}) {
     );
   }
   await runElevated(lines.join('\n'));
-  return which.map((w) => (w === 'hold' ? 'InkSign 7845 - Hold' : 'InkSign 7845 - Print'));
+  return names;
 }
 
 async function allowFirewall() {
   const i = info();
-  const ports = [i.apiPort, i.holdPort, i.printPort].join(',');
+  const ports = [i.apiPort, i.holdPort, i.printPort, ...(settings().virtualPrinters || []).map((v) => Number(v.port)).filter(Boolean)].join(',');
   await runElevated([
     "Get-NetFirewallRule -DisplayName 'InkSign Print Server' -ErrorAction SilentlyContinue | Remove-NetFirewallRule",
     `New-NetFirewallRule -DisplayName 'InkSign Print Server' -Direction Inbound -Action Allow -Protocol TCP -LocalPort ${ports} -Profile Private,Domain | Out-Null`,
@@ -233,6 +238,9 @@ function register() {
   h('srv:saveCatalog', (list) => { ctx.shop.requireOwner(); return backend().saveCatalog(list); });
   h('srv:saveTrays', (trays) => backend().saveTrays(trays));
   h('srv:pause', (v) => backend().setPaused(v));
+  // Xerox tools: status, meters, spot colours, calibration, alignment, scheduling and shop options
+  const OWNER_TOOLS = ['save', 'calBuild', 'calClear'];
+  h('srv:x', (fn, ...args) => { if (OWNER_TOOLS.includes(fn)) ctx.shop.requireOwner(); return backend().x(fn, args); });
   // Send a PDF the renderer already has (Press page, Orders)
   h('srv:submit', ({ name, base64, ext = 'pdf', props, hold, inkflow }) => {
     const buf = Buffer.from(base64, 'base64');

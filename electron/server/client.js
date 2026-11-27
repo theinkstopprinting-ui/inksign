@@ -42,6 +42,8 @@ function make({ address, key, user }) {
     saveCatalog: (list) => call('PUT', '/api/catalog', { list }),
     saveTrays: (trays) => call('PUT', '/api/trays', { trays }),
     setPaused: async (paused) => (await call('POST', '/api/pause', { paused })).paused,
+    x: async (fn, args) => (await call('POST', `/api/x/${fn}`, { args }, { timeoutMs: 10 * 60 * 1000 })).result,
+    xcfg: async () => (await call('POST', '/api/x/config', { args: [] })).result,
     profPatches: (kind, n) => call('GET', `/api/profiling/patches?kind=${encodeURIComponent(kind || 'main')}&n=${encodeURIComponent(n || '')}`),
     profTopups: () => call('GET', '/api/profiling/topups'),
     profChart: (o) => call('POST', '/api/profiling/chart', o, { timeoutMs: 5 * 60 * 1000 }),

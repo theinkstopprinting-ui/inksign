@@ -49,6 +49,7 @@ export default function ShopSettings({ s, setS, onUsersChanged }) {
         <label className="mini-field" style={{ width: 160 }}><span>Phone PIN (if no people)</span><input type="password" inputMode="numeric" value={ph.pin || ''} onChange={(e) => setPh({ pin: e.target.value.replace(/\D/g, '').slice(0, 8) })} /></label>
       </div>
       {ph.enabled && <div className="help">Save settings, then open {addrs.length ? addrs.map((a) => <code key={a} style={{ marginRight: 6 }}>{a}</code>) : 'this PC\'s address on port ' + (ph.port || 4848)} on the phone.</div>}
+      {ph.enabled && <div className="help">For the shop tablet (InkFlow Terminal): open {addrs.length ? addrs.map((a) => <code key={a} style={{ marginRight: 6 }}>{a.replace(/\/?$/, '')}/tablet</code>) : `this PC's address on port ${ph.port || 4848} with /tablet`} — one lane per machine with job pictures and Start next.</div>}
     </section>
 
     <section className="card">

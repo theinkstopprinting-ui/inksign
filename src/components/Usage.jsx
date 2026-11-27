@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import InkCheck from './InkCheck.jsx';
 
 const api = window.inksign;
 const money = (v) => `$${(v || 0).toFixed(2)}`;
@@ -39,6 +40,7 @@ export default function Usage({ jobs }) {
           <button className="btn" onClick={async () => { const p = await api.usage.exportCsv(); if (p) setMsg(`Exported to ${p}`); }}>Export CSV</button>
         </div>
       </header>
+      <InkCheck />
       {msg && <div className="muted small" style={{ marginBottom: 10 }}>{msg}</div>}
       <div className="grid usage-cards">
         <div className="card"><div className="muted small">Jobs</div><div className="big">{filtered.length}</div></div>

@@ -184,7 +184,8 @@ export default function PrintWindow({ devices, jobs = [], source, previewPdfBase
   const printedSqFt = isRoll ? p.pieces.reduce((s, pc) => s + (pc.w * pc.h) / (MM * MM * 144), 0) : 0;
   const cost = useMemo(() => {
     if (!isRoll || !settings) return null;
-    const inkMl = printedSqFt * (Number(preset?.inkMlPerSqFt) || 0);
+    // corrected by the HP's own counters when that's switched on (Usage & costs › Real ink use)
+    const inkMl = printedSqFt * (Number(preset?.inkMlPerSqFt) || 0) * (Number(settings.inkFactor?.[dev?.id]) || 1);
     const mediaCost = sqft * (Number(preset?.costPerSqFt) || 0);
     const inkCost = inkMl * (Number(settings.inkCostPerMl) || 0);
     const pr = settings.pricing || {};
@@ -192,7 +193,7 @@ export default function PrintWindow({ devices, jobs = [], source, previewPdfBase
     const labor = (laborMin / 60) * (Number(pr.laborPerHour) || 0);
     const price = Math.max(Number(pr.minimum) || 0, (mediaCost + inkCost + labor) * (Number(pr.markup) || 1));
     return { mediaSqFt: sqft, printedSqFt, inkMl, mediaCost, inkCost, labor, laborMin, price, feet: usedFt };
-  }, [isRoll, settings, preset, sqft, printedSqFt, usedFt]);
+  }, [isRoll, settings, preset, sqft, printedSqFt, usedFt, dev?.id]);
   const quoteLines = () => [{
     description: jobName || 'Print', quantity: Math.max(1, set.copies || 1), unitPriceCents: Math.round(((cost?.price || 0) / Math.max(1, set.copies || 1)) * 100),
     widthIn: Math.round((sz.w / MM) * 100) / 100, heightIn: Math.round((sz.h / MM) * 100) / 100, material: preset?.name || '',

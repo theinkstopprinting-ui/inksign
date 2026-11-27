@@ -86,3 +86,16 @@ test('outlining module: outlines from the outside in, then an inline on top', ()
   assert.ok(w(o2) > w(o1) && w(o1) > w(art) && w(inl) < w(art) + 0.01);
   assert.equal(o1.fill.color, '#ffffff'); assert.equal(o2.fill.color, '#000000'); assert.equal(inl.fill.color, '#ff0000');
 });
+
+test('long-roll segments split in the gaps between pieces, never through one', async () => {
+  const { planSegments } = await import('../src/lib/segments.js');
+  const boxes = Array.from({ length: 10 }, (_, i) => ({ minY: 40 + i * 300, maxY: 40 + i * 300 + 200 }));
+  const r = planSegments(boxes, 3100, { maxLenMm: 1000, clearMm: 25 });
+  assert.ok(r.frames.length >= 3 && r.frames.length <= 4, `${r.frames.length} frames`);
+  assert.ok(Math.abs(r.frames.reduce((s, f) => s + f.h, 0) - 3100) < 1e-6);
+  for (const f of r.frames.slice(0, -1)) assert.ok(f.h <= 1000);
+  for (let i = 0; i < boxes.length; i++) { const f = r.frames[r.of[i]]; assert.ok(boxes[i].minY >= f.y0 && boxes[i].maxY <= f.y0 + f.h); }
+  assert.deepEqual(r.problems, []);
+  const one = planSegments([{ minY: 30, maxY: 2900 }], 3000, { maxLenMm: 1000 });
+  assert.equal(one.frames.length, 1); assert.ok(one.problems.length);
+});

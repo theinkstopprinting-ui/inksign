@@ -29,6 +29,37 @@ const all = (xml, name) => [...xml.matchAll(new RegExp(`<(?:[\\w-]+:)?${name}\\b
 const unesc = (s) => (s == null ? s : s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&'));
 const UNIT_MM = { millimeters: 1, mm: 1, inches: 25.4, in: 25.4, tenthsofmillimeters: 0.1, hundredthsofinches: 0.254, thousandthsofinches: 0.0254, micrometers: 0.001, centimeters: 10, meters: 1000 };
 
+/**
+ * ProductUsageDyn.xml → the printer's own lifetime counters: ink used per color (ml) and media printed.
+ * LEDM pages differ between models, so this looks for any block naming a marker color with a "used"
+ * amount in milliliters, and any area counter in square meters / feet.
+ */
+function parseProductUsage(xml) {
+  const inkMl = {};
+  for (const blk of all(xml, 'ConsumableUsage').concat(all(xml, 'UsageByMarkingAgent'), all(xml, 'MarkingAgentUsage'))) {
+    const color = (tag(blk, 'MarkerColor') || tag(blk, 'ConsumableLabelCode') || tag(blk, 'MarkingAgentColor') || '').trim();
+    const usedBlk = tag(blk, 'CumulativeMarkingAgentUsed') || tag(blk, 'MarkingAgentUsed') || tag(blk, 'CumulativeConsumableUsed') || '';
+    const v = Number(tag(usedBlk, 'ValueFloat') ?? tag(usedBlk, 'Value') ?? usedBlk);
+    const unit = (tag(usedBlk, 'Unit') || 'milliliters').toLowerCase();
+    if (!color || !Number.isFinite(v)) continue;
+    const ml = unit.startsWith('liter') ? v * 1000 : unit.startsWith('milli') || unit === 'ml' ? v : null;
+    if (ml != null) inkMl[color] = (inkMl[color] || 0) + ml;
+  }
+  let areaSqFt = null;
+  for (const name of ['TotalAreaPrinted', 'PrintedArea', 'TotalPrintedArea', 'MediaUsedArea']) {
+    const blk = tag(xml, name);
+    if (!blk) continue;
+    const v = Number(tag(blk, 'ValueFloat') ?? tag(blk, 'Value') ?? blk);
+    const unit = (tag(blk, 'Unit') || 'squareMeters').toLowerCase();
+    if (Number.isFinite(v)) { areaSqFt = /feet|ft/.test(unit) ? v : /centi/.test(unit) ? v / 929.0304 : v * 10.7639; break; }
+  }
+  const totalMl = Object.values(inkMl).reduce((s, v) => s + v, 0);
+  return { inkMl, totalMl: Object.keys(inkMl).length ? totalMl : null, areaSqFt };
+}
+async function usageTotals(host, opts = {}) {
+  return parseProductUsage(await get(host, '/DevMgmt/ProductUsageDyn.xml', opts));
+}
+
 /** MediaHandlingDyn.xml → [{ bin, mediaKey, mediaType, widthMm, lengthMm, trayType, state }] */
 function parseMediaHandling(xml) {
   return all(xml, 'InputTray').map((t) => {
@@ -168,4 +199,4 @@ async function printerState(host, opts = {}) {
   return { media: loaded, trays, ...st, ink: cons.ink, heads: cons.heads, woke, at: new Date().toISOString() };
 }
 
-module.exports = { printerState, wake, wakeAndWait, parseMediaHandling, parseProductStatus, parseConsumables, parseInk, get };
+module.exports = { parseProductUsage, usageTotals, printerState, wake, wakeAndWait, parseMediaHandling, parseProductStatus, parseConsumables, parseInk, get };

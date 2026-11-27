@@ -12,12 +12,17 @@ const net = require('net');
 const crypto = require('crypto');
 const ticket = require('./ticket');
 const profiling = require('./profiling');
+const colorTweaks = require('./colorTweaks');
+const slipSheet = require('./slipSheet');
+const printerStatus = require('../lib/printerStatus');
 
 let ctx = null; // { dir, store, gs, ppdLib, transports, notify, onFinished, userName, profileBytes, log }
 let jobs = [];
 let busy = false;
 let captureServers = [];
 let paused = false;
+let lastPaperId = null; // smart scheduling: keep printing on the paper that's loaded
+let live = { at: 0, status: null, error: null };
 const listeners = new Set();
 
 const ACTIVE = ['waiting', 'processing', 'printing'];
@@ -33,6 +38,38 @@ function config() {
   };
 }
 const catalog = () => ctx.store.getSettings().paperCatalog || [];
+
+// Shop-wide Xerox options (Xerox Server → Setup): slip sheets, scheduling, click costs, paper check,
+// virtual printers, web job drop, spot library, calibration curves, front/back alignment
+function xcfg() {
+  const s = ctx.store.getSettings().printServer || {};
+  const cl = s.clicks || {};
+  return {
+    slip: { on: !!s.slip?.on, catalogId: s.slip?.catalogId || '', shop: s.slip?.shop || '' },
+    schedule: { groupByPaper: s.schedule?.groupByPaper !== false },
+    clicks: {
+      color: Number(cl.color) || 0, bw: Number(cl.bw) || 0, largeDouble: cl.largeDouble !== false, markupPct: Number(cl.markupPct) || 0,
+      setupFee: Number(cl.setupFee) || 0, minimum: Number(cl.minimum) || 0, cutPerSheet: Number(cl.cutPerSheet) || 0, stapleEach: Number(cl.stapleEach) || 0,
+      foldEach: Number(cl.foldEach) || 0, punchEach: Number(cl.punchEach) || 0,
+    },
+    paperCheck: s.paperCheck !== false,
+    snmp: { community: s.snmp?.community || 'public' },
+    meterOids: Array.isArray(s.meterOids) ? s.meterOids : [],
+    virtualPrinters: Array.isArray(s.virtualPrinters) ? s.virtualPrinters : [],
+    drop: { on: !!s.drop?.on, pin: s.drop?.pin || '', holdAll: s.drop?.holdAll !== false },
+    spots: Array.isArray(s.spots) ? s.spots : [],
+    calibration: s.calibration || {},
+    imageShift: s.imageShift || {},
+    products: Array.isArray(s.products) ? s.products : null,
+  };
+}
+const X_KEYS = ['slip', 'schedule', 'clicks', 'paperCheck', 'snmp', 'meterOids', 'virtualPrinters', 'drop', 'spots', 'calibration', 'imageShift', 'products'];
+
+// what ticket.preparePdf needs: the PPD, the paper catalog, the front/back alignment per paper and the spot library
+const prepCtx = () => ({ ppd: ppd(), catalog: catalog(), shifts: xcfg().imageShift, spots: xcfg().spots });
+const streamCtx = (job, jobName) => ({
+  ppd: ppd(), gs: ctx.gs, trays: config().trays, profileBytes: ctx.profileBytes, user: job.user || '', jobName: jobName || job.name, calibration: xcfg().calibration,
+});
 
 function printerDevice() {
   const devs = ctx.store.getDevices().filter((d) => d.driver === 'network-printer');
@@ -78,7 +115,7 @@ function describe(job) {
   if (p.finishing.fold !== 'None') fin.push(label('XRFold', p.finishing.fold));
   if (p.finishing.staple !== 'None') fin.push(label('StapleLocation', p.finishing.staple));
   if (p.finishing.punch !== 'None') fin.push(label('XRPunch', p.finishing.punch));
-  const layout = { none: '', nup: 'N-up', repeat: 'Step & repeat', booklet: 'Booklet' }[p.layout.mode] || '';
+  const layout = { none: '', nup: 'N-up', repeat: 'Step & repeat', booklet: 'Booklet', cutstack: 'Cut & stack' }[p.layout.mode] || '';
   const mixed = p.layout.mode === 'none' && (p.mixed.ranges.length || p.mixed.inserts.length || p.mixed.chapters || p.mixed.frontCover.catalogId || p.mixed.backCover.catalogId);
   return {
     paperName, finishing: fin.join(', '), layout, mixed: !!mixed, copies: p.copies,
@@ -140,7 +177,7 @@ async function submit(input) {
   const job = {
     id, name: String(input.name || 'Job').slice(0, 120), user: input.user || (ctx.userName ? ctx.userName() : null) || null, from: input.from || c.serverName,
     source: input.source || 'inksign', createdAt: Date.now(), updatedAt: Date.now(), status: 'processing', message: 'Receiving…',
-    props: ticket.mergeProps({ ...c.defaults, ...(input.props || {}) }), edited: false, raw: false, inkflow: input.inkflow || null, printCount: 0, rush: false, log: [],
+    props: ticket.mergeProps({ ...c.defaults, ...(input.props || {}) }), edited: !!input.edited, raw: false, inkflow: input.inkflow || null, printCount: 0, rush: false, log: [],
     profiling: input.profiling || null,
   };
   jobs.push(job);
@@ -156,7 +193,7 @@ async function submit(input) {
     } else if (input.ps) pdf = await ctx.gs.psToPdf(input.ps);
     if (!pdf) throw new Error('No file in the job');
     fs.writeFileSync(path.join(dir, 'source.pdf'), pdf);
-    const prep = await ticket.preparePdf(pdf, job.props, { ppd: ppd(), catalog: catalog() }).catch((e) => ({ error: e.message }));
+    const prep = await ticket.preparePdf(pdf, job.props, prepCtx()).catch((e) => ({ error: e.message }));
     const srcPages = prep.srcPages || (await countPages(pdf));
     Object.assign(job, { pages: srcPages, sheets: prep.sheets || null, sides: prep.sides || null });
     await makeThumb(job, pdf);
@@ -179,7 +216,7 @@ async function countPages(pdf) {
 }
 
 const sourcePdf = (job) => fs.readFileSync(path.join(spoolDir(job.id), 'source.pdf'));
-const keyFor = (job) => crypto.createHash('sha1').update(JSON.stringify([job.props, catalog(), config().trays, printerDevice()?.config?.model, ctx.store.getSettings().iccProfiles || []])).digest('hex');
+const keyFor = (job) => crypto.createHash('sha1').update(JSON.stringify([job.props, catalog(), config().trays, printerDevice()?.config?.model, ctx.store.getSettings().iccProfiles || [], xcfg().spots, xcfg().calibration, xcfg().imageShift])).digest('hex');
 
 async function streamFor(job) {
   const dir = spoolDir(job.id);
@@ -190,13 +227,74 @@ async function streamFor(job) {
   if (job.processedKey === key && fs.existsSync(ready)) return fs.readFileSync(ready);
   const problems = ticket.check(ppd(), job.props, catalog(), config().trays);
   if (problems.length) throw new Error(problems.join(' · '));
-  const prep = await ticket.preparePdf(sourcePdf(job), job.props, { ppd: ppd(), catalog: catalog() });
-  const stream = await ticket.buildStream(prep, {
-    ppd: ppd(), gs: ctx.gs, trays: config().trays, profileBytes: ctx.profileBytes, user: job.user || '', jobName: job.name,
-  });
+  const prep = await ticket.preparePdf(sourcePdf(job), job.props, prepCtx());
+  const stream = await ticket.buildStream(prep, streamCtx(job));
   fs.writeFileSync(ready, stream);
-  Object.assign(job, { processedKey: key, sheets: prep.sheets, sides: prep.sides, pages: prep.srcPages });
+  Object.assign(job, { processedKey: key, sheets: prep.sheets, sides: prep.sides, pages: prep.srcPages, cutGuide: prep.info?.cutGuide || null, spotsUsed: prep.info?.spots || null, largeSheet: isLarge(prep.paper) });
   return stream;
+}
+
+// Sheets bigger than legal are billed as two clicks on most Xerox contracts
+const isLarge = (paper) => !!paper && paper.w * paper.h > 8.5 * 14 * 72 * 72 + 1;
+function clicksFor(job, copies) {
+  const p = ticket.mergeProps(job.props);
+  const n = (job.sides || job.sheets || 0) * copies * (xcfg().clicks.largeDouble && job.largeSheet ? 2 : 1);
+  return p.color.mode === 'gray' ? { color: 0, bw: n } : { color: n, bw: 0 };
+}
+
+// ---- live printer status over SNMP (cached for 20 s) ----
+const snmpOpts = (dev) => ({ community: xcfg().snmp.community, port: Number(dev?.config?.snmpPort) || 161 });
+async function liveStatus(force = false) {
+  const dev = printerDevice();
+  if (!dev || !dev.config?.host) return { at: Date.now(), status: null, error: 'No Xerox set up — add its IP address in Devices' };
+  if (!force && Date.now() - live.at < 20000) return live;
+  try { live = { at: Date.now(), status: await printerStatus.status(dev.config.host, snmpOpts(dev)), error: null }; }
+  catch (e) { live = { at: Date.now(), status: null, error: e.message }; }
+  return live;
+}
+
+// Is the job's paper in the tray it will pull from? (only when the printer answers SNMP)
+async function paperCheck(job) {
+  if (!xcfg().paperCheck) return [];
+  // a printer that didn't answer SNMP lately isn't asked again for 10 minutes (no delay on every job)
+  if (live.error && Date.now() - live.at < 10 * 60 * 1000) return [];
+  const l = await liveStatus(Date.now() - live.at > 5000);
+  if (!l.status || !l.status.trays?.length) return [];
+  try {
+    const paper = ticket.jobPaper(ppd(), ticket.mergeProps(job.props), catalog());
+    return printerStatus.paperProblems(paper, ticket.trayFor(paper, config().trays), l.status.trays);
+  } catch { return []; }
+}
+
+// Slip sheet in front of a job (job name, order, barcode, finishing, cutting guide)
+async function slipStream(job) {
+  const x = xcfg();
+  const d = describe(job);
+  const p = ticket.mergeProps(job.props);
+  const slipPaperId = x.slip.catalogId && catalog().some((c) => c.id === x.slip.catalogId) ? x.slip.catalogId : p.media.catalogId;
+  const slipProps = ticket.mergeProps({ copies: 1, media: slipPaperId ? { catalogId: slipPaperId } : p.media, sides: 'one', scale: 'fit', layout: { mode: 'none' }, color: { mode: 'gray' } });
+  const paper = ticket.jobPaper(ppd(), slipProps, catalog());
+  const pdf = await slipSheet.slipPdf({
+    id: job.id, name: job.name, order: job.inkflow?.label || job.inkflow?.number || '', customer: job.inkflow?.customer || '', user: job.user || '',
+    copies: p.copies, sheets: job.sheets ? job.sheets * p.copies : '', paperName: d.paperName, sidesText: d.sidesText, colorText: d.colorText,
+    layout: d.layout, finishing: d.finishing, notes: p.notes, dueText: job.inkflow?.due ? new Date(job.inkflow.due).toLocaleDateString() : '',
+  }, { paper: { w: paper.w, h: paper.h }, cutGuide: job.cutGuide || [], shop: x.slip.shop });
+  const prep = await ticket.preparePdf(pdf, slipProps, prepCtx());
+  return ticket.buildStream(prep, streamCtx(job, `${job.name} (slip sheet)`));
+}
+
+// Smart scheduling: rush first; jobs set to print later wait; then stay on the loaded paper; then oldest
+function pickNext(waiting) {
+  const now = Date.now();
+  const ready = waiting.filter((j) => !j.printAt || j.printAt <= now);
+  if (!ready.length) return null;
+  const rush = ready.find((j) => j.rush);
+  if (rush) return rush;
+  if (xcfg().schedule.groupByPaper && lastPaperId) {
+    const same = ready.find((j) => ticket.mergeProps(j.props).media.catalogId === lastPaperId);
+    if (same) return same;
+  }
+  return ready[0];
 }
 
 async function pump() {
@@ -207,14 +305,15 @@ async function pump() {
       if (paused) break;
       const waiting = jobs.filter((j) => j.status === 'waiting');
       if (!waiting.length) break;
-      const job = waiting.find((j) => j.rush) || waiting[0];
+      const job = pickNext(waiting);
+      if (!job) break;
       const proof = job.proofNext;
       update(job, { status: 'processing', message: 'Processing (RIP)…' });
       let stream;
       try {
         if (proof) {
-          const prep = await ticket.preparePdf(sourcePdf(job), { ...job.props, copies: 1 }, { ppd: ppd(), catalog: catalog() });
-          stream = await ticket.buildStream(prep, { ppd: ppd(), gs: ctx.gs, trays: config().trays, profileBytes: ctx.profileBytes, user: job.user || '', jobName: `${job.name} (proof)` });
+          const prep = await ticket.preparePdf(sourcePdf(job), { ...job.props, copies: 1 }, prepCtx());
+          stream = await ticket.buildStream(prep, streamCtx(job, `${job.name} (proof)`));
         } else stream = await streamFor(job);
       } catch (e) {
         update(job, { status: 'error', message: e.message, proofNext: false }, 'Processing failed');
@@ -222,13 +321,25 @@ async function pump() {
       }
       const dev = printerDevice();
       if (!dev || !dev.config?.host) { update(job, { status: 'held', message: 'No Xerox set up — add its IP address in Devices', proofNext: false }); continue; }
+      // the right paper in the tray? (checked over SNMP — skipped when the printer doesn't say)
+      if (!job.paperChecked) {
+        const pp = await paperCheck(job).catch(() => []);
+        if (pp.length) { update(job, { status: 'held', message: `Paper check: ${pp[0]} — load it, then Print (it won't ask again)`, proofNext: false, paperChecked: true }, 'Held by the paper check'); continue; }
+      }
       update(job, { status: 'printing', message: `Sending to ${dev.name}…` });
       try {
+        if (!proof && !job.profiling && xcfg().slip.on) {
+          try { await ctx.transports.sendToTcp(dev.config.host, dev.config.port || 9100, await slipStream(job), 5 * 60 * 1000); }
+          catch (e) { if (ctx.log) ctx.log(`Slip sheet for ${job.name} didn't print: ${e.message}`); }
+        }
         await ctx.transports.sendToTcp(dev.config.host, dev.config.port || 9100, stream, 10 * 60 * 1000);
         const copies = proof ? 1 : ticket.mergeProps(job.props).copies;
+        const clicks = clicksFor(job, copies);
+        if (!proof) { lastPaperId = ticket.mergeProps(job.props).media.catalogId || null; addClicks(clicks); }
         update(job, {
           status: proof ? 'held' : 'printed', message: proof ? 'Proof printed — still held' : `Printed on ${dev.name}`, printedAt: Date.now(),
-          printCount: (job.printCount || 0) + (proof ? 0 : 1), rush: false, proofNext: false, lastSheets: (job.sheets || 0) * copies,
+          printCount: (job.printCount || 0) + (proof ? 0 : 1), rush: false, proofNext: false, lastSheets: (job.sheets || 0) * copies, printAt: null, paperChecked: false,
+          ...(proof ? {} : { clicks, clickCost: Math.round((clicks.color * xcfg().clicks.color + clicks.bw * xcfg().clicks.bw) * 100) / 100 }),
         }, proof ? 'Printed a proof (1 copy)' : `Printed ${copies} cop${copies === 1 ? 'y' : 'ies'}`);
         if (!proof && ctx.onFinished) { try { ctx.onFinished(view(job), dev); } catch { /* reporting never breaks printing */ } }
       } catch (e) {
@@ -246,8 +357,15 @@ async function action(id, act, arg) {
     case 'print':
       if (job.status === 'printing' || job.status === 'processing') return view(job);
       if (job.status === 'waiting') return view(job);
-      update(job, { status: 'waiting', message: 'Waiting to print', proofNext: false }, job.status === 'printed' ? 'Reprint' : 'Print');
+      update(job, { status: 'waiting', message: 'Waiting to print', proofNext: false, printAt: null }, job.status === 'printed' ? 'Reprint' : 'Print');
       break;
+    case 'printAt': {
+      const at = arg ? new Date(arg).getTime() : null;
+      if (at && !(at > Date.now())) throw new Error('Pick a time later than now');
+      if (job.status === 'printing' || job.status === 'processing') throw new Error('This job is already going to the printer');
+      update(job, { status: at ? 'waiting' : job.status, printAt: at, message: at ? `Prints at ${new Date(at).toLocaleString()}` : 'Print time cleared' }, at ? `Set to print at ${new Date(at).toLocaleString()}` : 'Cleared the print time');
+      break;
+    }
     case 'printNext':
       update(job, { status: job.status === 'printing' || job.status === 'processing' ? job.status : 'waiting', rush: true, message: 'Prints next' }, 'Print next');
       break;
@@ -316,7 +434,7 @@ async function preview(id, props) {
   const use = props ? ticket.mergeProps(props) : job.props;
   const problems = ticket.check(ppd(), use, catalog(), config().trays);
   try {
-    const prep = await ticket.preparePdf(sourcePdf(job), use, { ppd: ppd(), catalog: catalog() });
+    const prep = await ticket.preparePdf(sourcePdf(job), use, prepCtx());
     return {
       base64: prep.pdf.toString('base64'), sheets: prep.sheets, sides: prep.sides, pages: prep.srcPages, info: prep.info,
       papers: prep.pages.map((p) => ({ name: p.paper.name, blank: p.blank })), problems,
@@ -349,7 +467,13 @@ function startCapture() {
   stopCapture();
   const c = config();
   if (!c.enabled || !c.capture) return;
-  for (const [port, hold] of [[c.holdPort, true], [c.printPort, false]]) {
+  // the two standard printers plus the shop's own virtual printers, each with its preset (Fiery style)
+  const ports = [[c.holdPort, true, null], [c.printPort, false, null]];
+  for (const vp of xcfg().virtualPrinters) {
+    const port = Number(vp.port);
+    if (port && !ports.some(([p2]) => p2 === port)) ports.push([port, vp.hold !== false, vp]);
+  }
+  for (const [port, hold, preset] of ports) {
     if (!port) continue;
     const srv = net.createServer((sock) => {
       const chunks = [];
@@ -363,8 +487,10 @@ function startCapture() {
         const info = ticket.readCapturedJob(raw);
         const media = info.props.media || {};
         const match = matchCatalog(media);
-        const props = { ...info.props, media: match ? { catalogId: match.id } : { ...ticket.DEFAULT_PROPS.media, ...media } };
-        submit({ name: info.name, user: info.user, from: sock.remoteAddress?.replace(/^::ffff:/, '') || 'Windows', raw, props, hold, source: 'virtual-printer' })
+        let props = { ...info.props, media: match ? { catalogId: match.id } : { ...ticket.DEFAULT_PROPS.media, ...media } };
+        if (preset) props = withPreset(props, preset.props || {});
+        const name = preset ? `${info.name} (${preset.name || 'virtual printer'})` : info.name;
+        submit({ name, user: info.user, from: sock.remoteAddress?.replace(/^::ffff:/, '') || 'Windows', raw, props, hold, source: 'virtual-printer', edited: !!preset })
           .catch((e) => ctx.log && ctx.log(`Print server: ${e.message}`));
       });
     });
@@ -374,6 +500,14 @@ function startCapture() {
     captureServers.push(srv);
   }
 }
+// A virtual printer's preset wins over what the Windows driver said, for the parts it sets
+function withPreset(props, pre) {
+  const out = { ...props };
+  if (pre.media?.catalogId) out.media = { catalogId: pre.media.catalogId };
+  for (const k of ['copies', 'sides', 'binding', 'scale', 'quality', 'notes']) if (pre[k] != null && pre[k] !== '') out[k] = pre[k];
+  for (const k of ['layout', 'color', 'finishing']) if (pre[k]) out[k] = { ...(props[k] || {}), ...pre[k] };
+  return out;
+}
 function stopCapture() { for (const s of captureServers) { try { s.close(); } catch { /* closed */ } } captureServers = []; }
 
 // Printed jobs older than keepPrintedDays are removed with their files
@@ -382,6 +516,113 @@ function cleanup() {
   const old = jobs.filter((j) => j.status === 'printed' && (j.printedAt || j.updatedAt) < cutoff);
   for (const j of old) fs.rmSync(spoolDir(j.id), { recursive: true, force: true });
   if (old.length) { jobs = jobs.filter((j) => !old.includes(j)); save(); }
+}
+
+// ---- meter reads and click costs ----
+const metersFile = () => path.join(ctx.dir, 'meters.json');
+const loadMeters = () => { try { return JSON.parse(fs.readFileSync(metersFile(), 'utf8')); } catch { return { reads: [], months: {} }; } };
+const saveMeters = (m) => { const t = `${metersFile()}.tmp`; fs.writeFileSync(t, JSON.stringify(m)); fs.renameSync(t, metersFile()); };
+function addClicks(cl) {
+  const m = loadMeters();
+  const key = new Date().toISOString().slice(0, 7);
+  const cur = m.months[key] || { color: 0, bw: 0, jobs: 0 };
+  m.months[key] = { color: cur.color + cl.color, bw: cur.bw + cl.bw, jobs: cur.jobs + 1 };
+  saveMeters(m);
+}
+async function meterRead() {
+  const dev = printerDevice();
+  if (!dev || !dev.config?.host) throw new Error('No Xerox set up — add its IP address in Devices');
+  const r = await printerStatus.meters(dev.config.host, xcfg().meterOids, snmpOpts(dev));
+  const m = loadMeters();
+  m.reads = [...(m.reads || []), r].slice(-400);
+  saveMeters(m);
+  return r;
+}
+function meterLog() {
+  const m = loadMeters();
+  const c = xcfg().clicks;
+  const months = Object.entries(m.months || {}).sort((a, b) => b[0].localeCompare(a[0])).map(([month, v]) => ({
+    month, ...v, cost: Math.round((v.color * c.color + v.bw * c.bw) * 100) / 100,
+  }));
+  // printer's own counter per month: last read of the month minus the last read before it
+  const reads = (m.reads || []).filter((r) => typeof r.total === 'number');
+  for (const mo of months) {
+    const inMonth = reads.filter((r) => new Date(r.at).toISOString().slice(0, 7) === mo.month);
+    const before = reads.filter((r) => new Date(r.at).toISOString().slice(0, 7) < mo.month).pop();
+    if (inMonth.length && before) mo.printerClicks = inMonth[inMonth.length - 1].total - before.total;
+  }
+  return { reads: (m.reads || []).slice(-60).reverse(), months, clicks: c };
+}
+async function autoMeter() {
+  const m = loadMeters();
+  const last = (m.reads || [])[m.reads.length - 1];
+  if (last && Date.now() - last.at < 20 * 3600 * 1000) return;
+  try { await meterRead(); } catch { /* the printer may be off */ }
+}
+
+// ---- Xerox tools called from the Job Center / Press / Setup pages (also over the network) ----
+function saveX(patch = {}) {
+  const s = ctx.store.getSettings().printServer || {};
+  const next = { ...s };
+  for (const k of X_KEYS) if (k in patch) next[k] = patch[k];
+  ctx.store.saveSettings({ printServer: next });
+  if ('virtualPrinters' in patch) startCapture();
+  return xcfg();
+}
+async function submitTool(name, pdf, props, hold) {
+  return submit({ name, pdf, props, hold: !!hold, source: 'tools' });
+}
+function paperFor(catalogId) {
+  const e = catalog().find((c) => c.id === catalogId);
+  if (!e) throw new Error('Pick a paper from the paper catalog');
+  return { entry: e, paper: ticket.resolvePaper(ppd(), e) };
+}
+const X = {
+  config: () => xcfg(),
+  save: (patch) => saveX(patch),
+  live: (force) => liveStatus(!!force),
+  meterRead: () => meterRead(),
+  meterLog: () => meterLog(),
+  findCounters: async () => {
+    const dev = printerDevice();
+    if (!dev || !dev.config?.host) throw new Error('No Xerox set up — add its IP address in Devices');
+    return printerStatus.findCounters(dev.config.host, snmpOpts(dev));
+  },
+  spotsInJob: (id) => colorTweaks.findSpots(sourcePdf(find(id))),
+  spotsInFile: (base64) => colorTweaks.findSpots(Buffer.from(base64, 'base64')),
+  swatchPrint: async ({ spots, catalogId, step = 0.05, hold = false }) => {
+    const { entry, paper } = paperFor(catalogId);
+    const list = (spots || []).filter((x) => x && x.name && Array.isArray(x.cmyk));
+    if (!list.length) throw new Error('Pick the spot colours to print');
+    const book = await colorTweaks.swatchBook(list, { paper: { w: paper.w, h: paper.h, name: entry.name }, step: Math.max(0.01, Math.min(0.15, Number(step) || 0.05)) });
+    const job = await submitTool(`Spot swatch book – ${list.map((x) => x.name).join(', ').slice(0, 60)}`, book.pdf, { copies: 1, media: { catalogId }, scale: 'none', layout: { mode: 'none' }, color: { mode: 'color', spots: false } }, hold);
+    return { job, sets: book.sets };
+  },
+  swatchPick: ({ patches, text, target, illuminant }) => colorTweaks.pickClosest(patches, text, target, { illuminant }),
+  calChart: async ({ catalogId, quality, hold = false }) => {
+    const { entry, paper } = paperFor(catalogId);
+    const c = await require('../color/chart').chartPdf(colorTweaks.calPatches(), { paper: { name: entry.name, w: paper.w, h: paper.h }, code: colorTweaks.CAL_CODE, title: 'InkSign Xerox calibration chart' });
+    const props = { ...profiling.chartProps(catalogId, quality) };
+    props.color = { ...props.color, calibrated: false, spots: false };
+    return submitTool(`Calibration chart – ${entry.name}`, c.pdf, props, hold);
+  },
+  calBuild: ({ catalogId, text, illuminant }) => {
+    paperFor(catalogId);
+    const r = colorTweaks.calFromReadings(text, { illuminant });
+    const cal = { ...xcfg().calibration, [catalogId]: { curves: r.curves, inks: r.inks, at: Date.now(), readings: r.readings } };
+    saveX({ calibration: cal });
+    return { ...r, at: cal[catalogId].at };
+  },
+  calClear: (catalogId) => { const cal = { ...xcfg().calibration }; delete cal[catalogId]; saveX({ calibration: cal }); return true; },
+  printAlignment: async ({ catalogId, hold = false }) => {
+    const { entry, paper } = paperFor(catalogId);
+    const pdf = await require('../lib/impose').alignmentSheet(paper.w, paper.h);
+    return submitTool(`Front/back alignment – ${entry.name}`, pdf, { copies: 1, media: { catalogId }, sides: 'two', binding: 'long', scale: 'none', layout: { mode: 'none' }, color: { mode: 'gray' } }, hold);
+  },
+};
+async function x(fn, args = []) {
+  if (!Object.prototype.hasOwnProperty.call(X, fn)) throw new Error(`Unknown print server tool ${fn}`);
+  return X[fn](...(Array.isArray(args) ? args : [args]));
 }
 
 function init(c) {
@@ -395,6 +636,11 @@ function init(c) {
   startCapture();
   cleanup();
   const t = setInterval(cleanup, 6 * 3600 * 1000); t.unref?.();
+  // scheduled jobs: let the queue look again every minute
+  const t2 = setInterval(() => { if (jobs.some((j) => j.status === 'waiting')) pump(); }, 60 * 1000); t2.unref?.();
+  // daily meter read
+  const t3 = setTimeout(autoMeter, 2 * 60 * 1000); t3.unref?.();
+  const t4 = setInterval(autoMeter, 4 * 3600 * 1000); t4.unref?.();
   pump();
 }
 function onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
@@ -402,7 +648,7 @@ function stop() { stopCapture(); }
 
 module.exports = {
   init, stop, state, capabilities, submit, action, setProps, preview, checkProps, thumb, original, saveCatalog, saveTrays, setPaused,
-  startCapture, onChange, config, printerDevice,
+  startCapture, onChange, config, printerDevice, x, xcfg,
   // Profile maker (same system as InkRIP's, see profiling.js)
   profChart: (o) => profiling.printChart(o), profCheck: (o) => profiling.check(o), profBuild: (o) => profiling.build(o),
   profTopups: () => profiling.topups(), profTopupBuild: (o) => profiling.topupBuild(o), profPatches: (kind, n) => profiling.patchList(kind, n),

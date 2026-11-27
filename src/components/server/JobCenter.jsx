@@ -4,6 +4,7 @@ import SheetPreview from './SheetPreview.jsx';
 import PaperCatalog from './PaperCatalog.jsx';
 import ServerSetup from './ServerSetup.jsx';
 import ProfileMaker from './ProfileMaker.jsx';
+import XeroxTools, { LiveStatus } from './XeroxTools.jsx';
 import { cleanErr, fmtDate, STATUS } from './common.js';
 
 const api = window.inksign;
@@ -104,6 +105,17 @@ export default function JobCenter({ owner, active }) {
   const exportPdf = async () => {
     try { const p = await api.server.exportPdf(one.id, one.name); if (p) setMsg(`Saved ${p}`); } catch (e) { setMsg(cleanErr(e)); }
   };
+  // Print at a set time (smart scheduling): "17:30", "tomorrow 7am" style input kept simple — a date-time picker
+  const printAt = async () => {
+    const d = new Date(Date.now() + 3600e3);
+    const def = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:00`;
+    const t = window.prompt('Print at (YYYY-MM-DD HH:MM, 24-hour) — leave empty to clear the time', one?.printAt ? new Date(one.printAt).toLocaleString() : def);
+    if (t === null) return;
+    if (!t.trim()) return run('printAt', null);
+    const m = t.trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})$/);
+    if (!m) { setMsg('Type the time like 2026-12-01 17:30'); return; }
+    run('printAt', new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5])).toISOString());
+  };
   const togglePause = async () => { try { await api.server.pause(!state.server.paused); await load(); } catch (e) { setMsg(cleanErr(e)); } };
 
   const can = (fn) => selected.length > 0 && selected.every(fn);
@@ -138,11 +150,13 @@ export default function JobCenter({ owner, active }) {
           <button className="btn primary" onClick={importFiles}>Import…</button>
           <button className="btn" onClick={() => setDialog({ kind: 'catalog' })}>Paper catalog</button>
           <button className="btn" onClick={() => setDialog({ kind: 'profiler' })}>Profile maker</button>
+          <button className="btn" onClick={() => setDialog({ kind: 'tools' })}>Xerox tools</button>
           <button className={`btn ${state.server.paused ? 'primary' : ''}`} onClick={togglePause}>{state.server.paused ? 'Resume printing' : 'Pause printing'}</button>
           {owner && <button className="btn ghost" onClick={() => setDialog({ kind: 'setup' })}>Setup…</button>}
         </div>
       </div>
 
+      {printer?.host && <LiveStatus compact />}
       <div className="jc-bar">
         <div className="seg jc-queues">
           {QUEUES.map(([q, label]) => (
@@ -157,6 +171,7 @@ export default function JobCenter({ owner, active }) {
         <button className="btn" disabled={!can((j) => j.status === 'waiting' || j.queue === 'printed' || j.status === 'error')} onClick={() => run('hold')}>Hold</button>
         <button className="btn" disabled={!can(notBusy)} onClick={() => run('processHold')} title="Prepare the job for the printer now, so it prints right away later">Process & hold</button>
         <button className="btn" disabled={!can((j) => j.status !== 'printed')} onClick={() => run('printNext')}>Print next</button>
+        <button className="btn" disabled={!can(notBusy)} onClick={printAt} title="Print at a set time (e.g. overnight)">Print at…</button>
         <button className="btn" disabled={!one || !notBusy(one)} onClick={() => run('proof')} title="Print 1 copy and keep the job held">Proof</button>
         <span className="jc-sep" />
         <button className="btn" disabled={!one || !notBusy(one)} onClick={() => setDialog({ kind: 'props', job: one })}>Properties…</button>
@@ -180,7 +195,7 @@ export default function JobCenter({ owner, active }) {
                   <tr key={j.id} className={`jc-row ${sel.includes(j.id) ? 'sel' : ''} ${j.rush ? 'rush' : ''}`} onClick={(e) => click(e, j.id)}
                     onDoubleClick={() => notBusy(j) && setDialog({ kind: 'props', job: j })}>
                     <td><Thumb id={j.id} updatedAt={j.createdAt} /></td>
-                    <td><span className={`pill ${STATUS[j.status]?.cls || 'pill-wait'}`}>{STATUS[j.status]?.label || j.status}</span>{j.rush && j.status !== 'printed' ? <div className="small warn-text">Next</div> : null}</td>
+                    <td><span className={`pill ${STATUS[j.status]?.cls || 'pill-wait'}`}>{STATUS[j.status]?.label || j.status}</span>{j.rush && j.status !== 'printed' ? <div className="small warn-text">Next</div> : null}{j.printAt && j.status === 'waiting' ? <div className="small muted">at {new Date(j.printAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</div> : null}</td>
                     <td><div className="jc-name">{j.name}</div><div className="small muted jc-msg">{j.inkflow?.label ? `Order ${j.inkflow.label} · ` : ''}{j.message}</div></td>
                     <td className="small nowrap" title={j.source === 'virtual-printer' ? `Windows printer on ${j.from}` : j.from}>{j.user || j.from || '—'}
                       <div className="muted">{fmtDate(queue === 'printed' ? j.printedAt : j.createdAt)}{j.printCount > 1 ? ` · ${j.printCount}×` : ''}</div></td>
@@ -212,7 +227,14 @@ export default function JobCenter({ owner, active }) {
               <div><span>Copies</span><b>{one.copies}</b></div>
               {one.sheets != null && <div><span>Sheets per copy</span><b>{one.sheets}</b></div>}
               {one.props?.notes && <div><span>Notes</span><b>{one.props.notes}</b></div>}
+              {one.printAt && <div><span>Prints at</span><b>{new Date(one.printAt).toLocaleString()}</b></div>}
+              {one.clicks && <div><span>Clicks</span><b>{one.clicks.color ? `${one.clicks.color} color` : `${one.clicks.bw} B&W`}{one.clickCost ? ` · $${one.clickCost.toFixed(2)}` : ''}</b></div>}
+              {one.spotsUsed?.length > 0 && <div><span>Spot colors</span><b>{one.spotsUsed.join(', ')} (from the library)</b></div>}
             </div>
+            {one.cutGuide?.length > 0 && (<>
+              <div className="box-title" style={{ marginTop: 8 }}>Cutting guide</div>
+              <ol className="small jc-cut">{one.cutGuide.map((c) => <li key={c.step}>{c.text}</li>)}</ol>
+            </>)}
             <div className="box-title" style={{ marginTop: 8 }}>History</div>
             <div className="jc-log">
               {(one.log || []).slice().reverse().map((l, i) => <div key={i} className="small"><span className="muted">{fmtDate(l.at)}</span> {l.what}{l.who ? ` — ${l.who}` : ''}</div>)}
@@ -230,6 +252,7 @@ export default function JobCenter({ owner, active }) {
       {dialog?.kind === 'catalog' && caps && <PaperCatalog caps={caps} owner={owner} state={state} onClose={() => { setDialog(null); load(); }} onProfile={(paperId) => setDialog({ kind: 'profiler', paperId })} />}
       {dialog?.kind === 'profiler' && caps && <ProfileMaker caps={caps} catalog={state.catalog} owner={owner} paperId={dialog.paperId} onClose={() => { setDialog(null); load(); }} />}
       {dialog?.kind === 'setup' && <ServerSetup onClose={() => { setDialog(null); setCaps(null); load(); }} />}
+      {dialog?.kind === 'tools' && <XeroxTools catalog={state.catalog} owner={owner} onClose={() => { setDialog(null); load(); }} />}
     </div>
   );
 }

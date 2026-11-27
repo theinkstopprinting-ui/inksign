@@ -23,6 +23,14 @@ let win = null;
 const smokeArg = process.argv.find((a) => a.startsWith('--smoke-test='));
 const smoke = smokeArg ? require('./smoke').start(smokeArg.slice('--smoke-test='.length)) : null;
 
+// notices shown in the app also go to the log file (for support files)
+function notifyUi(m) {
+  try { require('./log').log('note', m); } catch { /* no log */ }
+  if (win && !win.isDestroyed()) win.webContents.send('app:notice', m);
+}
+process.on('uncaughtException', (e) => { try { require('./log').log('error', 'Uncaught:', e); } catch { /* no log */ } });
+process.on('unhandledRejection', (e) => { try { require('./log').log('error', 'Unhandled:', e instanceof Error ? e : String(e)); } catch { /* no log */ } });
+
 function createWindow() {
   win = new BrowserWindow({
     width: 1320, height: 860, minWidth: 980, minHeight: 640,
@@ -30,6 +38,9 @@ function createWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
   });
   win.removeMenu();
+  // errors from the screens go to the log too
+  win.webContents.on('console-message', (_e, level, message, line, source) => { if (level >= 3) require('./log').log('ui', `${message} (${String(source || '').split('/').pop()}:${line})`); });
+  win.webContents.on('render-process-gone', (_e, d) => require('./log').log('error', 'Screen crashed:', d.reason));
   win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
 }
 
@@ -111,8 +122,12 @@ function registerIpc() {
     // Only fonts from the installed-fonts list may be read
     const installed = new Set((await fonts.listFonts()).map((f) => f.file));
     for (const f of o.fields || []) if (f.fontFile && !installed.has(f.fontFile)) delete f.fontFile;
-    const pdf = await buildVdp({ template: tpl, rows, fields: o.fields, widthIn: o.widthIn, heightIn: o.heightIn, bleedIn: o.bleedIn });
-    return { base64: pdf.toString('base64'), pages: rows.length };
+    const pdf = await buildVdp({ template: tpl, rows, fields: o.fields, widthIn: o.widthIn, heightIn: o.heightIn, bleedIn: o.bleedIn, imageDir: o.imageDir || null });
+    return { base64: pdf.toString('base64'), pages: rows.length, missingImages: pdf.missingImages || [] };
+  });
+  ipcMain.handle('vdp:pickImageDir', async () => {
+    const r = await dialog.showOpenDialog(win, { title: 'Folder with the pictures named in the list', properties: ['openDirectory'] });
+    return r.canceled ? null : r.filePaths[0];
   });
   ipcMain.handle('vdp:openCsv', async () => {
     const r = await dialog.showOpenDialog(win, { title: 'Open a list', properties: ['openFile'], filters: [{ name: 'CSV / text', extensions: ['csv', 'txt', 'tsv'] }] });
@@ -265,6 +280,112 @@ function registerIpc() {
     return Buffer.from(await out.save({ useObjectStreams: false }));
   };
   ipcMain.handle('design:pagesPdf', async (_e, scenes, cut, title) => (await joinedPdf(scenes, cut || 'omit', title)).toString('base64'));
+  // ---- HP real ink use: the printer's own counters, read every few hours, against InkSign's estimates ----
+  const hpSnap = async () => {
+    const { usageTotals } = require('./lib/hpStatus');
+    for (const d of store.getDevices().filter((x) => x.driver === 'hp-latex' && x.config?.host)) {
+      try {
+        const t = await usageTotals(d.config.host, { timeoutMs: 8000 });
+        if (t.totalMl == null && t.areaSqFt == null) continue;
+        const snaps = [...(d.state?.usageSnaps || []), { at: Date.now(), totalMl: t.totalMl, inkMl: t.inkMl, areaSqFt: t.areaSqFt }].slice(-120);
+        store.setDeviceState(d.id, { usageSnaps: snaps });
+      } catch { /* asleep or off — try again later */ }
+    }
+  };
+  setTimeout(hpSnap, 90 * 1000);
+  setInterval(hpSnap, 4 * 3600 * 1000);
+  ipcMain.handle('hp:inkCheck', async (_e, { snapNow } = {}) => {
+    if (snapNow) await hpSnap();
+    const usage = store.getUsage();
+    const factors = store.getSettings().inkFactor || {};
+    return store.getDevices().filter((x) => x.driver === 'hp-latex').map((d) => {
+      const snaps = (store.getDevice(d.id).state?.usageSnaps || []).filter((s) => s.totalMl != null);
+      const first = snaps[0], last = snaps[snaps.length - 1];
+      const est = first && last ? usage.filter((u) => u.deviceName === d.name && u.date >= first.at && u.date <= last.at) : [];
+      const estMl = est.reduce((s, u) => s + (Number(u.inkMl) || 0), 0);
+      const actualMl = first && last ? last.totalMl - first.totalMl : null;
+      const estSqFt = est.reduce((s, u) => s + (Number(u.printedSqFt) || 0), 0);
+      return { id: d.id, name: d.name, since: first?.at || null, lastRead: last?.at || null, reads: snaps.length, actualMl, estMl, estSqFt, jobs: est.length,
+        factor: actualMl != null && estMl > 5 ? actualMl / estMl : null, using: Number(factors[d.id]) || null, perColor: last?.inkMl || null };
+    });
+  });
+  ipcMain.handle('hp:useFactor', (_e, id, factor) => {
+    shop.requireOwner();
+    const f = { ...(store.getSettings().inkFactor || {}) };
+    if (factor > 0) f[id] = Math.round(factor * 1000) / 1000; else delete f[id];
+    store.saveSettings({ inkFactor: f });
+    return f;
+  });
+
+  // ---- shared design library: a folder every shop PC can see (Nextcloud) with designs + pictures ----
+  const libDir = () => (store.getSettings().library || {}).folder || '';
+  ipcMain.handle('slib:state', () => ({ folder: libDir() }));
+  ipcMain.handle('slib:pickFolder', async () => {
+    const r = await dialog.showOpenDialog(win, { title: 'Shared design library folder (in Nextcloud, so every PC sees it)', properties: ['openDirectory', 'createDirectory'] });
+    if (r.canceled || !r.filePaths[0]) return null;
+    store.saveSettings({ library: { ...(store.getSettings().library || {}), folder: r.filePaths[0] } });
+    return r.filePaths[0];
+  });
+  ipcMain.handle('slib:list', () => {
+    const dir = libDir();
+    if (!dir || !fs.existsSync(dir)) return [];
+    const out = [];
+    const walk = (d, depth) => {
+      for (const f of fs.readdirSync(d, { withFileTypes: true })) {
+        const p = path.join(d, f.name);
+        if (f.isDirectory() && depth < 2 && !f.name.startsWith('.')) walk(p, depth + 1);
+        else if (f.isFile() && f.name.endsWith('.inksign')) {
+          const st = fs.statSync(p);
+          let thumb = null, meta = {};
+          try { const t = `${p}.thumb.svg`; if (fs.existsSync(t) && fs.statSync(t).size < 400000) thumb = fs.readFileSync(t, 'utf8'); } catch { /* no picture */ }
+          try { meta = JSON.parse(fs.readFileSync(`${p}.meta.json`, 'utf8')); } catch { /* none */ }
+          out.push({ file: p, name: path.basename(f.name, '.inksign'), folder: path.relative(dir, d), mtime: st.mtimeMs, size: st.size, thumb, ...meta });
+        }
+      }
+    };
+    walk(dir, 0);
+    return out.sort((a, b) => b.mtime - a.mtime).slice(0, 2000);
+  });
+  ipcMain.handle('slib:save', (_e, name, data, thumbSvg, meta, overwrite) => {
+    const dir = libDir();
+    if (!dir) throw new Error('Pick the shared library folder first');
+    fs.mkdirSync(dir, { recursive: true });
+    let file = path.join(dir, `${safeName(name || 'Design')}.inksign`);
+    if (!overwrite) for (let i = 2; fs.existsSync(file); i++) file = path.join(dir, `${safeName(name || 'Design')} (${i}).inksign`);
+    fs.writeFileSync(file, JSON.stringify(data));
+    if (thumbSvg && thumbSvg.length < 400000) fs.writeFileSync(`${file}.thumb.svg`, thumbSvg); else fs.rmSync(`${file}.thumb.svg`, { force: true });
+    fs.writeFileSync(`${file}.meta.json`, JSON.stringify({ ...(meta || {}), savedBy: shop.userName ? shop.userName() : '', savedOn: require('os').hostname() }));
+    return file;
+  });
+  ipcMain.handle('slib:open', (_e, file) => {
+    const dir = libDir();
+    const real = path.resolve(file);
+    if (!dir || !real.startsWith(path.resolve(dir))) throw new Error('That file is not in the shared library');
+    return { path: real, data: JSON.parse(fs.readFileSync(real, 'utf8')) };
+  });
+
+  // ---- support file: what Claude needs to see a problem, in one file (no passwords or secrets) ----
+  ipcMain.handle('support:make', async (_e, rendererInfo) => {
+    const redact = (o) => JSON.parse(JSON.stringify(o, (k, v) => (/secret|password|pin$|^pin|token|apikey|api_key/i.test(k) && typeof v === 'string' && v ? '(hidden)' : v)));
+    const s = redact(store.getSettings());
+    const data = {
+      kind: 'inksign-support', at: new Date().toISOString(), version: app.getVersion(), electron: process.versions.electron,
+      os: `${require('os').type()} ${require('os').release()} ${process.arch}`, host: require('os').hostname(), memoryGb: Math.round(require('os').totalmem() / 1e9),
+      settings: { ...s, iccProfiles: (s.iccProfiles || []).map((p) => ({ id: p.id, name: p.name })) },
+      devices: redact(store.getDevices().map((d) => ({ ...d, state: d.state ? { ...d.state, usageSnaps: (d.state.usageSnaps || []).slice(-3) } : null }))),
+      jobs: store.getJobs().slice(-200).map((j) => ({ id: j.id, name: j.name, device: j.deviceName, action: j.action, status: j.status, message: j.message, at: j.updatedAt, meta: j.meta, options: j.options })),
+      usage: store.getUsage().slice(-50),
+      renderer: rendererInfo || null,
+      log: require('./log').tail(600),
+    };
+    const d = new Date();
+    const name = `InkSign-support_${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}_${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}.json`;
+    const file = path.join(app.getPath('downloads'), name);
+    fs.writeFileSync(file, JSON.stringify(data, null, 1));
+    shell.showItemInFolder(file);
+    return file;
+  });
+
   // ---- backup & restore (Settings › Backup) ----
   const backup = require('./backup');
   const dataDir = () => app.getPath('userData');
@@ -695,6 +816,8 @@ function registerIpc() {
   });
   ipcMain.handle('jobs:release', (_e, id) => queue.release(id));
   ipcMain.handle('fonts:list', () => fonts.listFonts());
+  // fonts in a customer's PDF / AI / EPS that aren't embedded and aren't on this PC
+  ipcMain.handle('fonts:check', async (_e, base64, ext) => require('./lib/pdfFonts').checkFonts(Buffer.from(base64, 'base64'), ext, await fonts.listFonts()));
   ipcMain.handle('fonts:read', (_e, file) => fonts.readFont(file));
   ipcMain.handle('jobs:retry', (_e, id) => queue.retry(id));
   ipcMain.handle('jobs:remove', (_e, id) => queue.remove(id));
@@ -704,6 +827,8 @@ function registerIpc() {
   ipcMain.handle('jobs:move', (_e, id, where) => queue.move(id, where));
   ipcMain.handle('jobs:reassign', (_e, id, deviceId) => queue.reassign(id, deviceId));
   ipcMain.handle('jobs:reprint', (_e, id) => queue.reprint(id));
+  ipcMain.handle('jobs:cutShapes', (_e, id) => queue.cutShapes(id));
+  ipcMain.handle('jobs:recutPart', (_e, id, indices) => queue.recutPart(id, indices));
   ipcMain.handle('jobs:pause', (_e, deviceId, paused) => { queue.setPaused(deviceId, paused); return store.getDevice(deviceId); });
   ipcMain.handle('jobs:cancelWaiting', (_e, deviceId) => queue.cancelWaiting(deviceId));
   ipcMain.handle('jobs:thumb', (_e, name) => require('./lib/jobThumb').thumbDataUrl(thumbDir(), name));
@@ -749,7 +874,7 @@ function startWatchers() {
     getDevice: (id) => store.getDevice(id),
     getDriver: (id) => drivers.get(id),
     addJob: (j) => queue.add(j),
-    log: (m) => { if (win && !win.isDestroyed()) win.webContents.send('app:notice', m); },
+    log: (m) => { if (win && !win.isDestroyed()) notifyUi(m); },
   });
 }
 
@@ -789,19 +914,27 @@ if (!smoke && !app.requestSingleInstanceLock()) {
 
   app.whenReady().then(() => {
     store.init(app.getPath('userData'));
+    require('./log').init(app.getPath('userData'));
+    require('./log').log('info', `InkSign ${app.getVersion()} started on ${require('os').hostname()}`);
     queue.init(store, drivers, (job) => { if (win && !win.isDestroyed()) win.webContents.send('jobs:update', job); }, (job) => {
       shop.onJobDone(job).catch(() => {}); // meters, roll stock, real costs, history
+      if (job.status === 'error') require('./log').log('job', `${job.name} on ${job.deviceName}: ${job.message}`);
       // Tell InkFlow when an order's job is done
       if (job.status !== 'done' && job.status !== 'warning') return;
       if (!job.inkflow?.orderId) return;
       const cfg = store.getSettings().inkflow || {};
       if (!cfg.url || !cfg.secret || cfg.autoReport === false) return;
-      inkflow.reportStatus(cfg, job.inkflow.orderId, {
-        itemId: job.inkflow.itemId, status: job.inkflow.status || 'printed', job: job.id, device: job.deviceName,
-        note: `${job.name} on ${job.deviceName} (InkSign)`,
-        ...(job.usage ? { sqft: job.usage.mediaSqFt, cost: (job.usage.mediaCost || 0) + (job.usage.inkCost || 0), media: job.usage.media } : {}),
-      })
-        .catch((e) => { if (win && !win.isDestroyed()) win.webContents.send('app:notice', `Couldn't update InkFlow: ${e.message}`); });
+      // a gang sheet carries several orders (job.inkflow.also), each with its share of the sheet
+      for (const o of [job.inkflow, ...(job.inkflow.also || [])]) {
+        if (!o || !o.orderId) continue;
+        const share = Number(o.share) || (job.inkflow.also ? 0 : 1);
+        inkflow.reportStatus(cfg, o.orderId, {
+          itemId: o.itemId, status: job.inkflow.status || o.status || 'printed', job: job.id, device: job.deviceName,
+          note: `${job.name} on ${job.deviceName} (InkSign)${job.inkflow.also ? ` — gang sheet, ${Math.round(share * 100)}% of it` : ''}`,
+          ...(job.usage ? { sqft: job.usage.mediaSqFt * (share || 1), cost: ((job.usage.mediaCost || 0) + (job.usage.inkCost || 0)) * (share || 1), media: job.usage.media } : {}),
+        })
+          .catch((e) => { if (win && !win.isDestroyed()) notifyUi(`Couldn't update InkFlow: ${e.message}`); });
+      }
     });
     queue.setDeviceNotifier((d) => { if (win && !win.isDestroyed()) win.webContents.send('devices:update', d); });
     queue.setUserSource(() => shop.userName());
@@ -812,12 +945,12 @@ if (!smoke && !app.requestSingleInstanceLock()) {
     startWatchers();
     shop.init({
       store, queue, drivers, inkflow, app, dir: app.getPath('userData'),
-      notice: (m) => { if (win && !win.isDestroyed()) win.webContents.send('app:notice', m); },
+      notice: (m) => { if (win && !win.isDestroyed()) notifyUi(m); },
       reloadUi: () => { if (win && !win.isDestroyed()) win.webContents.send('app:reload'); },
     });
     printSrv.init({
       app, store, shop, inkflow, transports: T, ipcMain, dialog, getWin: () => win,
-      notice: (m) => { if (win && !win.isDestroyed()) win.webContents.send('app:notice', m); },
+      notice: (m) => { if (win && !win.isDestroyed()) notifyUi(m); },
     });
     updates.init((st) => { if (win && !win.isDestroyed()) win.webContents.send('updates:state', st); });
     const autoCheck = () => updates.check({ updateUrl: store.getSettings().updateUrl, inkflow: store.getSettings().inkflow }).catch(() => {});

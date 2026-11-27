@@ -222,8 +222,14 @@ async function onJobDone(job) {
       }
       // Real material cost of a cut job on the order
       if (orderId && meta.costCents > 0) {
-        try { await ctx.inkflow.addCost(iflCfg(), orderId, { cents: Math.round(meta.costCents), note: meta.costNote || `Material for ${job.name}`, key: job.id }); }
-        catch (e) { ctx.notice(`Couldn't add the cost to InkFlow: ${e.message}`); }
+        // gang sheets: each order pays its share of the material
+        const orders = job.inkflow.also ? [job.inkflow, ...job.inkflow.also].filter((o) => o && o.orderId) : [{ orderId, share: 1 }];
+        for (const o of orders) {
+          const share = Number(o.share) || 0;
+          if (!(share > 0)) continue;
+          try { await ctx.inkflow.addCost(iflCfg(), o.orderId, { cents: Math.round(meta.costCents * share), note: `${meta.costNote || `Material for ${job.name}`}${orders.length > 1 ? ` (${Math.round(share * 100)}% of a gang sheet)` : ''}`, key: (orders.length > 1 ? `${job.id}:${o.orderId}` : String(job.id)).slice(0, 80) }); }
+          catch (e) { ctx.notice(`Couldn't add the cost to InkFlow: ${e.message}`); }
+        }
       }
     }
   }
@@ -331,6 +337,33 @@ $('#app').innerHTML='<h2>Waiting ('+active.length+')</h2>'+(active.map(row).join
 load();setInterval(load,5000);
 </script></body></html>`;
 
+
+// Tablet view (the InkFlow Terminal tablet, or any tablet on the shop Wi-Fi): one big lane per machine with
+// the job pictures, "Start next" for held work, and stop / retry. Same PIN sign-in as the phone view.
+const TABLET_HTML = `<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>InkSign — machines</title>
+<style>*{box-sizing:border-box}body{margin:0;font:15px system-ui,sans-serif;background:#0f1115;color:#e8eaee}header{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;background:#171a20;border-bottom:1px solid #2a2f38}
+h1{font-size:18px;margin:0}.lanes{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;padding:12px}.lane{background:#171a20;border:1px solid #2a2f38;border-radius:14px;padding:10px;display:flex;flex-direction:column;gap:8px}
+.lane h2{font-size:16px;margin:0 0 4px;display:flex;justify-content:space-between;align-items:center}.job{display:flex;gap:10px;align-items:center;background:#1f232b;border:1px solid #2a2f38;border-radius:10px;padding:8px}
+.job img,.job .ph{width:64px;height:64px;object-fit:contain;background:#fff;border-radius:6px;flex:none}.job .ph{background:#2a2f38}.n{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.m{color:#9aa2b1;font-size:13px}
+.info{flex:1;min-width:0}button{font:inherit;border:0;border-radius:9px;padding:10px 14px;background:#2a2f38;color:#fff}button.go{background:#ff7a1a;color:#17110b;font-weight:700}.st{font-size:12px;padding:1px 6px;border-radius:5px;background:#2a2f38}
+.st.sending{background:#1e3a8a}.st.held{background:#6a4a22}.st.error{background:#7f1d1d}input{font:inherit;padding:12px;border-radius:9px;border:1px solid #2a2f38;background:#0f1115;color:#fff;width:200px}
+.login{display:flex;flex-direction:column;align-items:center;gap:12px;margin-top:20vh}</style></head><body>
+<header><h1>InkSign — machines</h1><span id=who class=m></span></header><div id=app></div>
+<script>
+let tok=localStorage.getItem('ink.tab')||'';const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function api(p,o={}){const r=await fetch(p,{...o,headers:{'Content-Type':'application/json','X-Token':tok}});if(r.status===401){tok='';localStorage.removeItem('ink.tab');login();throw 0}return r.json()}
+function login(){$('#app').innerHTML='<div class=login><b>Enter your PIN</b><input id=pin type=password inputmode=numeric autofocus><button class=go onclick=signin()>Sign in</button><span id=e class=m></span></div>'}
+async function signin(){const r=await (await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pin:$('#pin').value})})).json();if(r.token){tok=r.token;localStorage.setItem('ink.tab',tok);load()}else $('#e').textContent=r.error||'No'}
+async function act(id,a){await api('/api/jobs/'+id+'/'+a,{method:'POST'});load()}
+const card=j=>'<div class=job>'+(j.thumb?'<img src="/api/thumb/'+j.id+'?t='+encodeURIComponent(tok)+'">':'<div class=ph></div>')+'<div class=info><div class=n>'+esc(j.name)+'</div><div class=m><span class="st '+j.status+'">'+({held:'waiting for you',queued:'next up',sending:'running',error:'problem'}[j.status]||j.status)+'</span> '+esc(j.message||'')+'</div></div>'+
+(j.status==='held'?'<button class=go onclick="act(\\''+j.id+'\\',\\'release\\')">Start</button>':'')+(j.status==='error'?'<button onclick="act(\\''+j.id+'\\',\\'retry\\')">Retry</button>':'')+((j.status==='held'||j.status==='queued')?'<button onclick="act(\\''+j.id+'\\',\\'cancel\\')">✕</button>':'')+'</div>';
+async function load(){if(!tok)return login();let s;try{s=await api('/api/state?full=1')}catch{return}$('#who').textContent=(s.user||'')+' · '+new Date().toLocaleTimeString();
+$('#app').innerHTML='<div class=lanes>'+s.devices.map(d=>{const js=s.jobs.filter(j=>j.deviceId===d.id&&['held','queued','sending','error'].includes(j.status));const first=js.find(j=>j.status==='held');
+return '<section class=lane><h2>'+esc(d.name)+(first?'<button class=go onclick="act(\\''+first.id+'\\',\\'release\\')">Start next</button>':'')+'</h2>'+(js.map(card).join('')||'<div class=m>Nothing waiting.</div>')+'</section>'}).join('')+'</div>'}
+load();setInterval(load,5000);
+</script></body></html>`;
+
 function startPhone() {
   if (server) { server.close(); server = null; }
   const ph = ctx.store.getSettings().phone || {};
@@ -340,6 +373,19 @@ function startPhone() {
     const send = (code, obj, type = 'application/json') => { res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY' }); res.end(type === 'application/json' ? JSON.stringify(obj) : obj); };
     try {
       if (req.method === 'GET' && (req.url === '/' || req.url === '/index.html')) return send(200, PHONE_HTML, 'text/html; charset=utf-8');
+      if (req.method === 'GET' && req.url === '/tablet') return send(200, TABLET_HTML, 'text/html; charset=utf-8');
+      // job pictures for the tablet (the token comes in the query, as <img> can't send headers)
+      const tm = req.method === 'GET' && req.url.match(/^\/api\/thumb\/([\w-]+)\?t=([\w%]+)$/);
+      if (tm) {
+        const ss = sessions.get(decodeURIComponent(tm[2]));
+        if (!ss) return send(401, { error: 'Sign in' });
+        const job = ctx.store.getJobs().find((j) => j.id === tm[1]);
+        const url = job && job.thumb ? require('./lib/jobThumb').thumbDataUrl(path.join(ctx.dir, 'job-pictures'), job.thumb) : null;
+        if (!url) return send(404, { error: 'No picture' });
+        const [head, b64] = url.split(',');
+        res.writeHead(200, { 'Content-Type': (head.match(/data:([^;]+)/) || [])[1] || 'image/png', 'Cache-Control': 'private, max-age=60' });
+        return res.end(Buffer.from(b64, 'base64'));
+      }
       const body = await new Promise((r) => { let b = ''; req.on('data', (c) => { b += c; if (b.length > 4096) req.destroy(); }); req.on('end', () => r(b)); });
       if (req.method === 'POST' && req.url === '/api/login') {
         const pin = String((JSON.parse(body || '{}').pin) || '');
@@ -352,9 +398,10 @@ function startPhone() {
       }
       const s = sessions.get(String(req.headers['x-token'] || ''));
       if (!s || Date.now() - s.at > 7 * 86400000) return send(401, { error: 'Sign in' });
-      if (req.method === 'GET' && req.url === '/api/state') {
-        const jobs = ctx.store.getJobs().slice(-60).reverse().map((j) => ({ id: j.id, name: j.name, deviceName: j.deviceName, status: j.status, message: j.message, updatedAt: j.updatedAt }));
-        return send(200, { user: s.user.name, jobs, timers: timers().running });
+      if (req.method === 'GET' && (req.url === '/api/state' || req.url === '/api/state?full=1')) {
+        const jobs = ctx.store.getJobs().slice(-80).reverse().map((j) => ({ id: j.id, name: j.name, deviceId: j.deviceId, deviceName: j.deviceName, status: j.status, message: j.message, updatedAt: j.updatedAt, thumb: !!j.thumb }));
+        const devices = ctx.store.getDevices().map((d) => ({ id: d.id, name: d.name, kind: d.kind }));
+        return send(200, { user: s.user.name, jobs, devices, timers: timers().running });
       }
       const m = req.method === 'POST' && req.url.match(/^\/api\/jobs\/([\w-]+)\/(release|retry|cancel)$/);
       if (m) {

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from './shell/Icon.jsx';
 import BarcodeCut from './BarcodeCut.jsx';
 
@@ -109,8 +109,61 @@ function WaitCard({ job, index, count, device, targets, paused, onErr }) {
   );
 }
 
+// Re-cut part: the job's shapes as they were cut; click shapes, drag a box, or "from shape N on" to pick
+// what to cut again after a jam, a lifted corner or a power cut.
+function RecutDialog({ job, onClose, onErr }) {
+  const [paths, setPaths] = useState(null);
+  const [picked, setPicked] = useState(new Set());
+  const [box, setBox] = useState(null);
+  const svg = useRef(null);
+  useEffect(() => { api.jobs.cutShapes(job.id).then(setPaths).catch((e) => { onErr(e.message); onClose(); }); }, [job.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!paths) return null;
+  const xs = paths.flat().map((p) => p.x), ys = paths.flat().map((p) => p.y);
+  const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+  const pad = Math.max(maxX - minX, maxY - minY) * 0.04 + 2;
+  // shown the way it comes out of the cutter: across the roll left/right, along the roll down
+  const vb = `${minY - pad} ${minX - pad} ${maxY - minY + 2 * pad} ${maxX - minX + 2 * pad}`;
+  const d = (p) => `M${p.map((q) => `${q.y},${q.x}`).join('L')}`;
+  const toMm = (e) => { const m = svg.current.getScreenCTM(); return { y: (e.clientX - m.e) / m.a, x: (e.clientY - m.f) / m.d }; };
+  const toggle = (i) => setPicked((s) => { const n = new Set(s); if (n.has(i)) n.delete(i); else n.add(i); return n; });
+  const sw = Math.max(maxX - minX, maxY - minY) / 400;
+  const up = () => {
+    if (box && (Math.abs(box.a.x - box.b.x) > sw * 3 || Math.abs(box.a.y - box.b.y) > sw * 3)) {
+      const [x0, x1] = [Math.min(box.a.x, box.b.x), Math.max(box.a.x, box.b.x)], [y0, y1] = [Math.min(box.a.y, box.b.y), Math.max(box.a.y, box.b.y)];
+      setPicked((s) => { const n = new Set(s); paths.forEach((p, i) => { if (p.some((q) => q.x >= x0 && q.x <= x1 && q.y >= y0 && q.y <= y1)) n.add(i); }); return n; });
+    }
+    setBox(null);
+  };
+  const send = run(async () => { await api.jobs.recutPart(job.id, [...picked]); onClose(); }, onErr);
+  return (
+    <div className="modal-back" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="modal" style={{ width: 'min(860px, 94vw)' }}>
+        <div className="modal-head"><h2>Re-cut part of “{job.name}”</h2><button className="btn ghost small" onClick={onClose}>✕</button></div>
+        <div className="dz-modal-body">
+          <p className="muted small">Click the shapes to cut again, or drag a box round them. Same settings and start point as the first cut — load the vinyl where it was. {picked.size} of {paths.length} picked.</p>
+          <div className="recut-stage">
+            <svg ref={svg} viewBox={vb} preserveAspectRatio="xMidYMid meet"
+              onPointerDown={(e) => { if (e.target.tagName !== 'path') { e.currentTarget.setPointerCapture(e.pointerId); const p = toMm(e); setBox({ a: p, b: p }); } }}
+              onPointerMove={(e) => { if (box) setBox({ ...box, b: toMm(e) }); }} onPointerUp={up}>
+              {paths.map((p, i) => <path key={i} d={d(p)} fill="none" stroke={picked.has(i) ? '#ff7a1a' : '#9aa0aa'} strokeWidth={picked.has(i) ? sw * 2.4 : sw * 1.2} onClick={() => toggle(i)} style={{ cursor: 'pointer' }} />)}
+              {box && <rect x={Math.min(box.a.y, box.b.y)} y={Math.min(box.a.x, box.b.x)} width={Math.abs(box.a.y - box.b.y)} height={Math.abs(box.a.x - box.b.x)} fill="rgba(255,122,26,.08)" stroke="#ff7a1a" strokeWidth={sw} strokeDasharray={`${sw * 4} ${sw * 3}`} />}
+            </svg>
+          </div>
+          <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+            <label className="small">From shape <input type="number" min={1} max={paths.length} style={{ width: 70 }} onChange={(e) => { const n = Math.max(1, parseInt(e.target.value, 10) || 1); setPicked(new Set(paths.map((_, i) => i).filter((i) => i >= n - 1))); }} /> on (cut order)</label>
+            <button className="btn small" onClick={() => setPicked(new Set(paths.map((_, i) => i)))}>All</button>
+            <button className="btn small" onClick={() => setPicked(new Set())}>None</button>
+          </div>
+        </div>
+        <div className="modal-foot"><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={!picked.size} onClick={send}>Cut these {picked.size} again</button></div>
+      </div>
+    </div>
+  );
+}
+
 function DoneRow({ job, device, reload, onErr }) {
   const url = useThumb(job.thumb);
+  const [recut, setRecut] = useState(false);
   return (
     <div className="q-done">
       <span className="q-mini">{url ? <img src={url} alt="" /> : <Icon name={device?.kind === 'cutter' ? 'cutter' : 'file'} size={14} />}</span>
@@ -121,8 +174,10 @@ function DoneRow({ job, device, reload, onErr }) {
       <span className="q-done-btns">
         {(job.status === 'error' || job.status === 'warning') && <button className="btn small" onClick={run(() => api.jobs.retry(job.id), onErr)}>Retry</button>}
         {job.status !== 'error' && <button className="btn small" title="Print it again with the same settings" onClick={run(() => api.jobs.reprint(job.id), onErr)}>Reprint</button>}
+        {job.action === 'paths' && <button className="btn small" title="Cut only some of the shapes again — after a jam, a lifted corner or a power cut" onClick={() => setRecut(true)}>Re-cut part…</button>}
         <button className="btn ghost small" title="Remove from the list" onClick={run(async () => { await api.jobs.remove(job.id); reload(); }, onErr)}>✕</button>
       </span>
+      {recut && <RecutDialog job={job} onClose={() => setRecut(false)} onErr={onErr} />}
     </div>
   );
 }

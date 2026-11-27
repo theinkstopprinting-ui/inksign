@@ -163,6 +163,7 @@ export default function JobProperties({ job, caps, catalog, profiles: serverProf
               <div className="jp-layouts">
                 {[['none', 'Normal', 'One page per side, as the file is.'], ['nup', 'N-up', 'Pages in order, as many per sheet as fit (proof sets, handouts).'],
                   ['repeat', 'Step & repeat', 'One design (page 2 = the back) filled across the sheet — business cards, postcards, labels.'],
+                  ['cutstack', 'Cut & stack', 'Numbered tickets, cards with names: many per sheet, in an order that comes out in sequence after one cut.'],
                   ['booklet', 'Booklet (saddle stitch)', 'Pages put in booklet order two-up; fold & staple on the finisher.']].map(([id, label, help]) => (
                   <button key={id} className={`preset ${p.layout.mode === id ? 'on' : ''}`} onClick={() => setLayout(id)}><b>{label}</b><span className="help">{help}</span></button>
                 ))}
@@ -176,6 +177,17 @@ export default function JobProperties({ job, caps, catalog, profiles: serverProf
                 {!booklet && <label className="check"><input type="checkbox" checked={p.layout.allowRotate} onChange={(e) => set('layout.allowRotate', e.target.checked)} /> Turn pieces if more fit</label>}
                 {p.layout.mode === 'repeat' && <label className="check"><input type="checkbox" checked={p.layout.repeatBack} onChange={(e) => set('layout.repeatBack', e.target.checked)} /> Page 2 is the back (when 2-sided)</label>}
                 {p.layout.mode === 'repeat' && <div className="help">Step & repeat lays out one sheet; Copies = how many sheets to print.</div>}
+                <div className="mini-row">
+                  <Sel label="No bleed in the file? Add it" value={p.layout.autoBleed || 'off'} onChange={(v) => set('layout.autoBleed', v)} options={[['off', 'No — the file has its own bleed (or none needed)'], ['mirror', 'Mirror the edges outward'], ['stretch', 'Stretch the art very slightly']]} />
+                  {p.layout.autoBleed && p.layout.autoBleed !== 'off' && <Num label='Bleed to add (")' value={p.layout.autoBleedIn ?? 0.125} step={0.0625} onChange={(v) => set('layout.autoBleedIn', Number(v) || 0.125)} />}
+                </div>
+                {booklet && (
+                  <div className="mini-row">
+                    <Num label='Creep — innermost pages move in by (")' value={p.layout.creepIn || 0} step={0.005} onChange={(v) => set('layout.creepIn', Number(v) || 0)} />
+                    <div className="help" style={{ alignSelf: 'end' }}>About the paper thickness × the number of sheets ÷ 2 (e.g. 20 sheets of 0.004″ paper ≈ 0.04″). Outer sheet 0, in between pro rata.</div>
+                  </div>
+                )}
+                {p.layout.mode === 'cutstack' && <div className="help">Cut & stack: the file's pages (ticket 1, 2, 3…) are spread so that after stacking the sheets and cutting once, each pile runs in order. The cutting guide prints on the slip sheet.</div>}
                 {booklet && <div className="help">Booklet pages are padded to a multiple of 4. The sheet is the job's paper (e.g. 11×17 for a letter booklet, letter for a 5.5×8.5 booklet). Cover on different stock: Mixed media → Front cover.</div>}
               </>)}
             </>)}
@@ -194,6 +206,42 @@ export default function JobProperties({ job, caps, catalog, profiles: serverProf
                   <label className="check"><input type="checkbox" checked={p.color.blackText} onChange={(e) => set('color.blackText', e.target.checked)} /> Pure black text & lines (100% K — crisp small type)</label>
                   <div className="help">Add the Xerox's ICC profile on the Color page (ask Xerox/your dealer for the 7845 profile per paper). With this off, color is left to the Xerox's own settings.</div>
                 </>) : <div className="help">Color is converted by the Xerox's own color settings, same as printing from the Xerox driver.</div>}
+                <div className="box-title" style={{ marginTop: 6 }}>Gray & black</div>
+                <label className="check"><input type="checkbox" checked={!!p.color.grayK} onChange={(e) => set('color.grayK', e.target.checked)} /> Gray as black toner only — gray text, lines and fills print with K alone (no color cast, billed better on some contracts)</label>
+                <Sel label="Black" value={p.color.richBlack || 'off'} onChange={(v) => set('color.richBlack', v)} options={[['off', 'As in the file'], ['pureK', 'Rich black → pure black (crisp text, less toner)'], ['rich', '100% black → rich black (deep solid areas)']]} />
+                {p.color.richBlack === 'rich' && (
+                  <div className="mini-row">{['C', 'M', 'Y', 'K'].map((ch, i) => (
+                    <label key={ch} className="mini-field"><span>{ch} %</span><input type="number" min={0} max={100} value={(p.color.richCmyk || [60, 40, 40, 100])[i]} onChange={(e) => set('color.richCmyk', (p.color.richCmyk || [60, 40, 40, 100]).map((v, j) => (j === i ? Math.max(0, Math.min(100, Number(e.target.value) || 0)) : v)))} /></label>
+                  ))}</div>
+                )}
+                <div className="box-title" style={{ marginTop: 6 }}>Color replace</div>
+                <div className="help">One exact color in the file (a logo's RGB or CMYK) prints as another CMYK. Photos aren't changed.</div>
+                {(p.color.replace || []).map((r, i) => {
+                  const parse = (kind, text) => {
+                    if (kind === 'rgb') { const m = /^#?([0-9a-f]{6})$/i.exec(String(text).trim()); return m ? { rgb: [0, 2, 4].map((k) => parseInt(m[1].slice(k, k + 2), 16) / 255) } : null; }
+                    const n = String(text).split(/[\s,/]+/).filter(Boolean).map(Number);
+                    return n.length === 4 && n.every((v) => v >= 0 && v <= 100) ? { cmyk: n.map((v) => v / 100) } : null;
+                  };
+                  const toArr = (text) => { const n = String(text).split(/[\s,/]+/).filter(Boolean).map(Number); return n.length === 4 && n.every((v) => v >= 0 && v <= 100) ? n.map((v) => v / 100) : null; };
+                  const up = (patch) => {
+                    const nx = { ...r, ...patch };
+                    nx.from = parse(nx.kind || 'rgb', nx.fromText || '');
+                    nx.to = toArr(nx.toText || '');
+                    set('color.replace', p.color.replace.map((y, j) => (j === i ? nx : y)));
+                  };
+                  return (
+                    <div key={i} className="mini-row">
+                      <select value={r.kind || 'rgb'} onChange={(e) => up({ kind: e.target.value })}><option value="rgb">RGB hex</option><option value="cmyk">CMYK %</option></select>
+                      <input type="text" placeholder={r.kind === 'cmyk' ? '0 90 70 0' : '#E31B23'} value={r.fromText || ''} onChange={(e) => up({ fromText: e.target.value })} style={{ width: 110, borderColor: r.fromText && !r.from ? '#d33' : undefined }} />
+                      <span className="muted">→ CMYK %</span>
+                      <input type="text" placeholder="0 100 85 5" value={r.toText || ''} onChange={(e) => up({ toText: e.target.value })} style={{ width: 110, borderColor: r.toText && !r.to ? '#d33' : undefined }} />
+                      <button className="btn ghost small" onClick={() => set('color.replace', p.color.replace.filter((_, j) => j !== i))}>✕</button>
+                    </div>
+                  );
+                })}
+                <button className="btn small" onClick={() => set('color.replace', [...(p.color.replace || []), { kind: 'rgb', fromText: '', toText: '' }])}>+ Replace a color</button>
+                <label className="check"><input type="checkbox" checked={p.color.spots !== false} onChange={(e) => set('color.spots', e.target.checked)} /> Spot colors (PANTONE…) from the shop's spot library (Xerox tools → Spot colors)</label>
+                <label className="check"><input type="checkbox" checked={p.color.calibrated !== false} onChange={(e) => set('color.calibrated', e.target.checked)} /> Use this paper's calibration (Xerox tools → Calibration)</label>
               </>)}
               <Sel label="Overprint" value={p.color.overprint} onChange={(v) => set('color.overprint', v)} options={[['printer', 'Let the printer handle it'], ['simulate', 'Simulate overprint (preview-accurate spot overprints)']]} />
               <div className="box-title" style={{ marginTop: 6 }}>Image quality</div>
@@ -236,6 +284,14 @@ export default function JobProperties({ job, caps, catalog, profiles: serverProf
                     <PaperSel label="Paper" value={r.catalogId} onChange={(v) => set('mixed.inserts', inserts.map((x, j) => (j === i ? { ...x, catalogId: v } : x)))} catalog={catalog} caps={caps} />
                     <Num label="Sheets" value={r.count} min={1} width={80} onChange={(v) => set('mixed.inserts', inserts.map((x, j) => (j === i ? { ...x, count: v } : x)))} />
                     <button className="btn ghost small" style={{ flex: 0 }} onClick={() => set('mixed.inserts', inserts.filter((_, j) => j !== i))}>✕</button>
+                  </div>
+                ))}
+                {inserts.map((r, i) => (
+                  <div className="mini-row" key={`t${i}`}>
+                    <label className="mini-field" style={{ flex: 3 }}><span>Tab labels for insert {i + 1} (one per tab, comma-separated — leave empty for plain sheets)</span>
+                      <input type="text" value={r.labels || ''} placeholder="Introduction, Pricing, Contracts" onChange={(e) => set('mixed.inserts', inserts.map((x, j) => (j === i ? { ...x, labels: e.target.value } : x)))} /></label>
+                    {r.labels ? <Num label="Tabs in a set" value={r.tabCuts || 5} min={1} width={110} onChange={(v) => set('mixed.inserts', inserts.map((x, j) => (j === i ? { ...x, tabCuts: v } : x)))} /> : null}
+                    {r.labels ? <Num label="First tab position" value={r.tabStart || 1} min={1} width={120} onChange={(v) => set('mixed.inserts', inserts.map((x, j) => (j === i ? { ...x, tabStart: v } : x)))} /> : null}
                   </div>
                 ))}
                 <button className="btn small" disabled={!catalog.length} onClick={() => set('mixed.inserts', [...inserts, { after: 1, catalogId: catalog[0]?.id, count: 1 }])}>+ Insert</button>

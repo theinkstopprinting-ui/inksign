@@ -21,14 +21,16 @@ export function objTransform(o) {
 }
 
 // One object, drawn in its own box with an SVG transform (moving it doesn't rebuild the path)
-const ObjView = memo(function ObjView({ o, z, wire }) {
+// proof: { colors: Map(hex → hex as printed), images: Map(src → proofed dataUrl) } while soft proofing, else null
+const ObjView = memo(function ObjView({ o, z, wire, proof }) {
   if (o.hidden) return null;
   const tf = objTransform(o);
+  const pc = (c) => (proof && c ? proof.colors.get(String(c).toLowerCase()) || c : c);
   if (o.type === 'image') {
     return (
       <g transform={tf} opacity={o.opacity ?? 1}>
         {wire ? <rect width={o.bw} height={o.bh} fill="none" stroke="#000" strokeWidth={1} vectorEffect="non-scaling-stroke" />
-          : <image href={o.src} x={0} y={0} width={o.bw} height={o.bh} preserveAspectRatio="none" />}
+          : <image href={(proof && proof.images.get(o.src)) || o.src} x={0} y={0} width={o.bw} height={o.bh} preserveAspectRatio="none" />}
       </g>
     );
   }
@@ -39,24 +41,24 @@ const ObjView = memo(function ObjView({ o, z, wire }) {
   const gid = `gr-${o.id}`;
   let fill = 'none';
   let defs = null;
-  if (f.type === 'solid') fill = f.color;
+  if (f.type === 'solid') fill = pc(f.color);
   else if (f.type === 'linear') {
     fill = `url(#${gid})`;
     defs = (
       <linearGradient id={gid} gradientTransform={`rotate(${f.angle || 0} .5 .5)`}>
-        <stop offset="0" stopColor={f.color} /><stop offset="1" stopColor={f.color2 || '#ffffff'} />
+        <stop offset="0" stopColor={pc(f.color)} /><stop offset="1" stopColor={pc(f.color2 || '#ffffff')} />
       </linearGradient>
     );
   } else if (f.type === 'radial') {
     fill = `url(#${gid})`;
-    defs = <radialGradient id={gid}><stop offset="0" stopColor={f.color} /><stop offset="1" stopColor={f.color2 || '#ffffff'} /></radialGradient>;
+    defs = <radialGradient id={gid}><stop offset="0" stopColor={pc(f.color)} /><stop offset="1" stopColor={pc(f.color2 || '#ffffff')} /></radialGradient>;
   }
   const sw = o.stroke && o.stroke.color && o.stroke.width > 0 ? o.stroke.width * z : 0;
   return (
     <g opacity={o.opacity ?? 1}>
       {defs && <defs>{defs}</defs>}
       <path d={d} transform={tf} fill={fill} fillRule={o.fillRule === 'nonzero' ? 'nonzero' : 'evenodd'}
-        stroke={sw ? o.stroke.color : 'none'} strokeWidth={sw} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+        stroke={sw ? pc(o.stroke.color) : 'none'} strokeWidth={sw} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
     </g>
   );
 });
@@ -108,7 +110,7 @@ const CURSORS = { nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: '
 const Canvas = forwardRef(function Canvas(props, ref) {
   const {
     doc, sel, setSel, tool, setTool, view, setView, opts, shapeKind,
-    live, begin, commit, onCursor, onTextAt, onEditText, onPick, wire, active, ghost,
+    live, begin, commit, onCursor, onTextAt, onEditText, onPick, wire, active, ghost, proof,
   } = props;
   const wrap = useRef(null);
   const [size, setSize] = useState({ w: 800, h: 600 });
@@ -575,7 +577,7 @@ const Canvas = forwardRef(function Canvas(props, ref) {
           {opts.showPage !== false && <rect x={4 / z} y={4 / z} width={doc.page.w} height={doc.page.h} fill="rgba(0,0,0,.45)" />}
           {opts.showPage !== false && <rect x={0} y={0} width={doc.page.w} height={doc.page.h} style={pageStyle} />}
           {gridLines && <g stroke="#dfe3ea" strokeWidth={1} vectorEffect="non-scaling-stroke">{gridLines}</g>}
-          {doc.objects.map((o) => <ObjView key={o.id} o={o} z={z} wire={wire} />)}
+          {doc.objects.map((o) => <ObjView key={o.id} o={o} z={z} wire={wire} proof={proof} />)}
           {/* registration marks kept with the design (Tools › Place registration marks): the four corner marks and the box to stay inside */}
           {doc.marks && (() => {
             const m = doc.marks.margin, s = doc.marks.size, t = Math.max(doc.marks.thickness || 0.5, 1.5 / z), W = doc.page.w, H = doc.page.h, c = m + s + 2;

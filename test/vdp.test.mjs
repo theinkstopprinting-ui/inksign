@@ -23,3 +23,22 @@ test('one page per row, at finished size plus bleed', async () => {
   assert.strictEqual(d.getPageCount(), 25);
   assert.ok(Math.abs(d.getPage(0).getWidth() - 3.75 * 72) < 0.01);
 });
+
+test('mail merge: a QR code and a picture per record', async () => {
+  const fs = require('fs'), os = require('os'), path = require('path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vdp-img-'));
+  // 2x2 red PNG
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP4z8DAwMDAxMDAwMDAAAANHQEDasKb6QAAAABJRU5ErkJggg==', 'base64');
+  fs.writeFileSync(path.join(dir, 'jo.png'), png);
+  const rows = [{ Name: 'Jo', Url: 'https://example.com/jo', Pic: 'jo' }, { Name: 'Lee', Url: 'https://example.com/lee', Pic: 'nobody.png' }];
+  const pdf = await buildVdp({
+    rows, widthIn: 3.5, heightIn: 2, imageDir: dir,
+    fields: [{ kind: 'qr', text: '{Url}', xIn: 2.3, yIn: 0.3, sizeIn: 1 }, { kind: 'image', text: '{Pic}', xIn: 0.2, yIn: 0.2, wIn: 1, hIn: 1 }, { text: '{Name}', xIn: 0.2, yIn: 1.5, sizePt: 12 }],
+  });
+  assert.deepStrictEqual(pdf.missingImages, ['nobody.png']);
+  assert.strictEqual((await PDFDocument.load(pdf)).getPageCount(), 2);
+  // a name that walks out of the folder is never read
+  const out = await buildVdp({ rows: [{ Pic: '../../etc/passwd' }], widthIn: 1, heightIn: 1, imageDir: dir, fields: [{ kind: 'image', text: '{Pic}', xIn: 0, yIn: 0, wIn: 1, hIn: 1 }] });
+  assert.deepStrictEqual(out.missingImages, ['../../etc/passwd']);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

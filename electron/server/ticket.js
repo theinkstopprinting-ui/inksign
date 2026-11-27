@@ -6,9 +6,10 @@
 //      print quality, 2-sided, collate, staple, booklet fold, punch, copies) and page-level paper
 //      changes for mixed media
 //   4. wrap it in the PPD's PJL job header (job name, owner, banner sheet, B&W accounting)
-const { PDFDocument, degrees } = require('pdf-lib');
+const { PDFDocument, degrees, StandardFonts, rgb } = require('pdf-lib');
 const ppdLib = require('../lib/ppd');
-const { impose } = require('../lib/impose');
+const { impose, addBleed, shiftPages } = require('../lib/impose');
+const colorTweaks = require('./colorTweaks');
 
 const IN = 72;
 
@@ -18,8 +19,9 @@ const DEFAULT_PROPS = {
   sides: 'one', binding: 'long',
   scale: 'fit', // 'fit' | 'fill' | 'none' (100%, centered) ; documents are auto-rotated to the paper
   rotate180: false,
-  layout: { mode: 'none', bleedIn: 0, gapIn: '', cropMarks: true, allowRotate: true, repeatBack: true },
-  color: { mode: 'color', manage: false, rgbProfileId: '', cmykProfileId: '', outputProfileId: '', intent: 0, blackText: false, overprint: 'printer' },
+  layout: { mode: 'none', bleedIn: 0, gapIn: '', cropMarks: true, allowRotate: true, repeatBack: true, creepIn: 0, autoBleed: 'off', autoBleedIn: 0.125 },
+  color: { mode: 'color', manage: false, rgbProfileId: '', cmykProfileId: '', outputProfileId: '', intent: 0, blackText: false, overprint: 'printer',
+    grayK: false, richBlack: 'off', richCmyk: [60, 40, 40, 100], replace: [], spots: true, calibrated: true },
   quality: 'Standard',
   finishing: { staple: 'None', fold: 'None', punch: 'None', banner: false },
   mixed: { ranges: [], inserts: [], chapters: '', frontCover: { catalogId: '', content: 'print' }, backCover: { catalogId: '', content: 'print' } },
@@ -31,7 +33,7 @@ function mergeProps(p = {}) {
     ...d, ...p,
     media: { ...d.media, ...(p.media || {}) },
     layout: { ...d.layout, ...(p.layout || {}) },
-    color: { ...d.color, ...(p.color || {}) },
+    color: { ...d.color, ...(p.color || {}), replace: Array.isArray(p.color?.replace) ? p.color.replace : [] },
     finishing: { ...d.finishing, ...(p.finishing || {}) },
     mixed: {
       ...d.mixed, ...(p.mixed || {}),
@@ -133,9 +135,25 @@ async function placeOnPaper(out, srcPage, emb, paper, scaleMode, rotate180) {
  * Build the prepared (laid-out) PDF.
  * returns { pdf: Buffer, pages: [{ paper, blank }], paper (job paper), sheets, sides, srcPages, info }
  */
-async function preparePdf(srcPdf, rawProps, { ppd, catalog = [] }) {
+async function preparePdf(srcPdf0, rawProps, { ppd, catalog = [], shifts = {}, spots = [] }) {
   const props = mergeProps(rawProps);
   const paper = jobPaper(ppd, props, catalog);
+  let srcPdf = srcPdf0;
+  // Spot colours (PANTONE…) print with the shop's own CMYK for this Xerox (spot library)
+  let spotsUsed = [];
+  if (spots.length && props.color.spots !== false) {
+    try {
+      const sd = await PDFDocument.load(srcPdf, { ignoreEncryption: true, updateMetadata: false });
+      spotsUsed = colorTweaks.applySpots(sd, spots);
+      if (spotsUsed.length) srcPdf = Buffer.from(await sd.save());
+    } catch { /* a file pdf-lib can't rewrite prints with its own spot colours */ }
+  }
+  // Auto bleed: art without any gets it (mirrored edges or a slight stretch), then it is laid out with that bleed
+  if (props.layout.autoBleed === 'mirror' || props.layout.autoBleed === 'stretch') {
+    const b = Math.max(0.03, Math.min(0.5, Number(props.layout.autoBleedIn) || 0.125));
+    srcPdf = await addBleed(srcPdf, b, props.layout.autoBleed);
+    props.layout = { ...props.layout, bleedIn: b };
+  }
   const duplex = props.sides === 'two';
   const src = await PDFDocument.load(srcPdf, { ignoreEncryption: true });
   const n = src.getPageCount();
@@ -161,13 +179,16 @@ async function preparePdf(srcPdf, rawProps, { ppd, catalog = [] }) {
     for (const ins of m.inserts) {
       const after = Math.max(0, Math.min(n, Math.round(Number(ins.after) || 0)));
       const list = inserts.get(after) || [];
-      list.push({ paper: catalogPaper(ppd, catalog, ins.catalogId, paper), count: Math.max(1, Math.round(Number(ins.count) || 1)) });
+      const labels = String(ins.labels || '').split(/[\n,;|]+/).map((x) => x.trim()).filter(Boolean);
+      list.push({ paper: catalogPaper(ppd, catalog, ins.catalogId, paper), count: labels.length || Math.max(1, Math.round(Number(ins.count) || 1)), labels, cuts: Math.max(1, Math.round(Number(ins.tabCuts) || 5)), start: Math.max(1, Math.round(Number(ins.tabStart) || 1)) });
       inserts.set(after, list);
     }
     const embedded = await embedAll(out, src);
     const seq = []; // { srcIndex | null, paper, newSheet }
     const sheetBreak = () => { if (duplex && seq.length % 2 === 1) seq.push({ srcIndex: null, paper: seq[seq.length - 1].paper, pad: true }); };
-    const addBlankSheet = (pp) => { sheetBreak(); seq.push({ srcIndex: null, paper: pp }); if (duplex) seq.push({ srcIndex: null, paper: pp }); };
+    const addBlankSheet = (pp, tab) => { sheetBreak(); seq.push({ srcIndex: null, paper: pp, tab }); if (duplex) seq.push({ srcIndex: null, paper: pp }); };
+    // tab sheets: label k goes on tab position (start + k) of a set of `cuts` tabs
+    const addInsert = (ins) => { for (let k = 0; k < ins.count; k++) addBlankSheet(ins.paper, ins.labels[k] ? { label: ins.labels[k], pos: ((ins.start - 1 + k) % ins.cuts) + 1, of: ins.cuts } : null); };
     const pushPage = (i, pp, forceBreak) => {
       const last = seq[seq.length - 1];
       if (forceBreak || (duplex && last && paperKey(last.paper) !== paperKey(pp))) sheetBreak();
@@ -180,12 +201,12 @@ async function preparePdf(srcPdf, rawProps, { ppd, catalog = [] }) {
       else if (m.frontCover.content === 'front') { pushPage(0, front, true); if (duplex) seq.push({ srcIndex: null, paper: front }); start = 1; }
       else { pushPage(0, front, true); if (duplex && n > 1) seq.push({ srcIndex: 1, paper: front }); start = duplex ? 2 : 1; }
     }
-    for (const ins of inserts.get(0) || []) for (let k = 0; k < ins.count; k++) addBlankSheet(ins.paper);
+    for (const ins of inserts.get(0) || []) addInsert(ins);
     const backTake = back && m.backCover.content !== 'blank' ? (duplex && m.backCover.content !== 'front' ? 2 : 1) : 0;
     const bodyEnd = Math.max(start, n - backTake);
     for (let i = start; i < bodyEnd; i++) {
       pushPage(i, pagePaper[i], chapters.has(i + 1) || (front && i === start));
-      for (const ins of inserts.get(i + 1) || []) for (let k = 0; k < ins.count; k++) addBlankSheet(ins.paper);
+      for (const ins of inserts.get(i + 1) || []) addInsert(ins);
     }
     if (back) {
       sheetBreak();
@@ -197,12 +218,21 @@ async function preparePdf(srcPdf, rawProps, { ppd, catalog = [] }) {
       }
     }
     if (duplex && seq.length % 2) seq.push({ srcIndex: null, paper: seq[seq.length - 1].paper, pad: true });
+    const tabFont = seq.some((s) => s.tab) ? await out.embedFont(StandardFonts.HelveticaBold) : null;
     for (const s of seq) {
-      if (s.srcIndex == null) out.addPage([s.paper.w, s.paper.h]);
+      if (s.srcIndex == null && s.tab) {
+        // tab stock (e.g. 9 × 11): the label sits on the tab that sticks out past 8.5", turned to read along it
+        const pg = out.addPage([s.paper.w, s.paper.h]);
+        const tabW = Math.max(18, s.paper.w - 8.5 * IN), band = s.paper.h / s.tab.of;
+        const cy = s.paper.h - band * (s.tab.pos - 0.5);
+        const size = Math.min(12, band / Math.max(6, s.tab.label.length) * 1.6);
+        const tw = tabFont.widthOfTextAtSize(s.tab.label, size);
+        pg.drawText(s.tab.label, { x: s.paper.w - tabW / 2 + size * 0.35, y: cy - tw / 2, size, font: tabFont, color: rgb(0, 0, 0), rotate: degrees(90) });
+      } else if (s.srcIndex == null) out.addPage([s.paper.w, s.paper.h]);
       else await placeOnPaper(out, src.getPage(s.srcIndex), embedded[s.srcIndex], s.paper, props.scale, props.rotate180);
       pages.push({ paper: s.paper, blank: s.srcIndex == null });
     }
-    info = { mode, blankPages: seq.filter((s) => s.srcIndex == null).length };
+    info = { mode, blankPages: seq.filter((s) => s.srcIndex == null && !s.tab).length, tabs: seq.filter((s) => s.tab).length };
   } else {
     // Imposition on the job paper (step & repeat, n-up, booklet)
     const sheetW = paper.w / IN, sheetH = paper.h / IN;
@@ -213,6 +243,7 @@ async function preparePdf(srcPdf, rawProps, { ppd, catalog = [] }) {
       mode, sheetW: booklet ? Math.max(sheetW, sheetH) : sheetW, sheetH: booklet ? Math.min(sheetW, sheetH) : sheetH,
       bleedIn: Number(L.bleedIn) || 0, gapIn: L.gapIn === '' || L.gapIn == null ? '' : Number(L.gapIn),
       cropMarks: L.cropMarks !== false, allowRotate: L.allowRotate !== false, duplex: mode === 'repeat' ? (duplex && L.repeatBack !== false) : false, sheets: 1,
+      creepIn: booklet ? Math.max(0, Math.min(0.25, Number(L.creepIn) || 0)) : 0,
     });
     info = { ...imposed.info };
     const imp = await PDFDocument.load(imposed.pdf);
@@ -225,9 +256,13 @@ async function preparePdf(srcPdf, rawProps, { ppd, catalog = [] }) {
     }
     if (duplex && pages.length % 2) { out.addPage([paper.w, paper.h]); pages.push({ paper, blank: true }); }
   }
-  const pdf = Buffer.from(await out.save());
+  let pdf = Buffer.from(await out.save());
+  // front-to-back alignment for this paper (Server › Front/back alignment), else the shop default
+  const sh = shifts[paper.id] || shifts.default;
+  if (sh && [sh.fx, sh.fy, sh.bx, sh.by].some((v) => Math.abs(Number(v) || 0) > 0.01)) pdf = await shiftPages(pdf, sh, duplex);
   const sides = pages.length;
   const sheets = duplex ? Math.ceil(sides / 2) : sides;
+  if (spotsUsed.length) info = { ...info, spots: spotsUsed };
   return { pdf, pages, paper, sheets, sides, srcPages: n, info, props };
 }
 
@@ -345,7 +380,14 @@ async function buildStream(prepared, ctx) {
     const outId = c.outputProfileId || paper.outputProfileId;
     color.outputProfile = outId ? ctx.profileBytes(outId) : null;
   }
-  const ps = await gs.pdfToPs(prepared.pdf, color);
+  let ps = await gs.pdfToPs(prepared.pdf, color);
+  // Gray & black, colour replace and the paper's calibration curves (PostScript colour setup)
+  if (c.mode !== 'gray') {
+    const cal = c.calibrated !== false && paper.id && ctx.calibration ? ctx.calibration[paper.id] : null;
+    ps = colorTweaks.injectHeader(ps, colorTweaks.psHeader({
+      grayK: c.grayK, richBlack: c.richBlack, rich: (c.richCmyk || []).map((v) => Number(v) / 100), replace: c.replace, curves: cal?.curves || null,
+    }));
+  }
   const body = injectFeatures(ps, ppd, { setup, pageCode });
   const head = [
     ppd.jcl.begin || '\x1b%-12345X@PJL JOB\n',

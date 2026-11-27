@@ -26,7 +26,7 @@ export default function PaperCatalog({ caps, owner, state, onClose, onProfile })
   const save = async () => {
     setMsg('');
     try {
-      if (dirty) await api.server.saveCatalog(list);
+      if (dirty) { await api.server.saveCatalog(list); window.dispatchEvent(new Event('inksign-settings')); }
       await api.server.saveTrays(trays);
       onClose();
     } catch (e) { setMsg(cleanErr(e)); }
