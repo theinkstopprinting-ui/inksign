@@ -1,0 +1,67 @@
+# Builds the InkSign Windows installer on a real Windows machine and tests it:
+# install, update over itself, update over a damaged old uninstaller, start the app, uninstall.
+# The tested installer is attached to the run (Actions → this run → Artifacts).
+name: Windows installer
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: windows-installer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
+  windows:
+    name: Build and test the installer on Windows
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build the installer (and check it)
+        run: npm run dist:win
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Install, update, start and uninstall it
+        shell: pwsh
+        run: ./scripts/ci-install-test.ps1
+      - name: Keep the tested installer
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: InkSign-Setup-tested
+          path: release/InkSign-Setup-*.exe
+          retention-days: 30
+      - name: Collect logs on failure
+        if: failure()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path ci-logs | Out-Null
+          Copy-Item "$env:APPDATA\InkSign\logs\*" ci-logs -ErrorAction SilentlyContinue
+          Copy-Item release\*.yml ci-logs -ErrorAction SilentlyContinue
+      - name: Keep the logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-debug
+          path: ci-logs
+          if-no-files-found: ignore
