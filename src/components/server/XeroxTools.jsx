@@ -116,7 +116,7 @@ export default function XeroxTools({ catalog = [], owner, onClose, start = 'stat
 
   return (
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal xt-modal">
+      <div className="modal dialog xt-modal">
         <div className="modal-head"><h2>Xerox tools</h2><button className="btn ghost" onClick={onClose}>✕</button></div>
         <div className="seg xt-tabs">{TABS.map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => { setTab(k); setMsg(''); }}>{l}</button>)}</div>
         <div className="xt-body">
@@ -177,7 +177,7 @@ export default function XeroxTools({ catalog = [], owner, onClose, start = 'stat
               <Num label="Hole punch, per set" value={cl.punchEach} onChange={(v) => setCl('punchEach', v)} suffix="$" />
             </div>
             <div className="help">Paper cost per sheet is set on each paper in the Paper catalog.</div>
-            {owner && <button className="btn primary" onClick={() => save(['clicks'])}>Save costs</button>}
+            {owner && <button className="btn btn-primary" onClick={() => save(['clicks'])}>Save costs</button>}
           </>)}
 
           {tab === 'workflow' && (<>
@@ -192,7 +192,7 @@ export default function XeroxTools({ catalog = [], owner, onClose, start = 'stat
             <div className="box-title" style={{ marginTop: 10 }}>Smart scheduling</div>
             <label className="check"><input type="checkbox" checked={cfg.schedule.groupByPaper} onChange={(e) => set('schedule', { groupByPaper: e.target.checked })} /> Group by paper — after a job, print the waiting jobs on the same paper before switching</label>
             <div className="help">Rush ("Print next") jobs always go first. Jobs can also be set to print at a time: select them in the Job Center → Print at…</div>
-            {owner && <button className="btn primary" onClick={() => save(['slip', 'schedule'])}>Save</button>}
+            {owner && <button className="btn btn-primary" onClick={() => save(['slip', 'schedule'])}>Save</button>}
           </>)}
 
           {tab === 'vp' && (<>
@@ -221,7 +221,7 @@ export default function XeroxTools({ catalog = [], owner, onClose, start = 'stat
             })}
             <div className="row" style={{ gap: 8 }}>
               <button className="btn small" onClick={() => set('virtualPrinters', (l) => [...l, { id: `vp${Date.now()}`, name: l.length ? `Preset ${l.length + 1}` : 'Booklets', port: 9110 + l.length, hold: true, props: l.length ? {} : { sides: 'two', layout: { mode: 'booklet' }, finishing: { fold: 'BiFoldStaple' } } }])}>+ Add a virtual printer</button>
-              {owner && <button className="btn primary small" onClick={() => save(['virtualPrinters'], 'Saved — the server is listening on the new ports.')}>Save</button>}
+              {owner && <button className="btn btn-primary small" onClick={() => save(['virtualPrinters'], 'Saved — the server is listening on the new ports.')}>Save</button>}
               {info?.isWindows && <button className="btn small" disabled={!!busy} onClick={() => doing('p', async () => `Added ${(await api.server.addPrinters({})).join(', ')} to this PC.`)}>Add them to this PC</button>}
             </div>
             <div className="help">Each PC: Xerox Server → Setup → Add printers (or the button above). Open the new ports in the firewall on the server PC (Setup → Firewall).</div>
@@ -231,7 +231,7 @@ export default function XeroxTools({ catalog = [], owner, onClose, start = 'stat
             <p className="muted small">A page anyone on the shop's network can open on a phone or laptop to send a PDF, JPG or PNG straight into the Held queue — with their name, phone, copies, paper and notes. Nothing prints until someone here releases it.</p>
             <label className="check"><input type="checkbox" checked={cfg.drop.on} onChange={(e) => set('drop', (d) => ({ ...d, on: e.target.checked }))} /> Turn on web job drop</label>
             <label className="mini-field"><span>Shop code (people type it to send)</span><input type="text" value={cfg.drop.pin} onChange={(e) => set('drop', (d) => ({ ...d, pin: e.target.value.replace(/\s/g, '') }))} style={{ width: 140 }} /></label>
-            {owner && <button className="btn primary small" onClick={() => (cfg.drop.on && cfg.drop.pin.length < 4 ? setMsg('Use a shop code of at least 4 characters.') : save(['drop']))}>Save</button>}
+            {owner && <button className="btn btn-primary small" onClick={() => (cfg.drop.on && cfg.drop.pin.length < 4 ? setMsg('Use a shop code of at least 4 characters.') : save(['drop']))}>Save</button>}
             {cfg.drop.on && <div className="help">Address: {dropUrls.length ? dropUrls.map((u) => <code key={u} style={{ marginRight: 8 }}>{u}</code>) : 'shown on the server PC'}. It's on the shop network only — to take jobs from customers outside, put it behind your website or InkFlow.</div>}
           </>)}
 
@@ -251,7 +251,7 @@ export default function XeroxTools({ catalog = [], owner, onClose, start = 'stat
             </table>
             <div className="row" style={{ gap: 8 }}>
               <button className="btn small" onClick={() => set('spots', (l) => [...l, { name: 'PANTONE ', cmyk: [0, 0, 0, 0] }])}>+ Add a spot color</button>
-              {owner && <button className="btn primary small" onClick={() => save(['spots'], 'Spot library saved — jobs use it from now on.')}>Save library</button>}
+              {owner && <button className="btn btn-primary small" onClick={() => save(['spots'], 'Spot library saved — jobs use it from now on.')}>Save library</button>}
             </div>
             <div className="box-title" style={{ marginTop: 12 }}>Swatch book</div>
             <div className="help">Tick spot colors above, print the swatch book: patch 1 is the current CMYK, the others are small steps around it. Pick the patch that matches the chip in your swatch book — by eye, or with the Nix.</div>
@@ -282,7 +282,7 @@ export default function XeroxTools({ catalog = [], owner, onClose, start = 'stat
               <textarea rows={4} className="code-input" placeholder="Patch readings (Nix app CSV export, or one 'L a b' line per patch)" value={swatch.text} onChange={(e) => setSwatch((w) => ({ ...w, text: e.target.value }))} />
               <div className="row" style={{ gap: 6 }}>
                 <button className="btn small" onClick={async () => { const t = await readFileText(); if (t) setSwatch((w) => ({ ...w, text: t })); }}>Open CSV…</button>
-                <button className="btn primary small" disabled={!!busy} onClick={() => doing('pk', async () => {
+                <button className="btn btn-primary small" disabled={!!busy} onClick={() => doing('pk', async () => {
                   const target = (swatch.target.match(/-?\d+(\.\d+)?/g) || []).map(Number);
                   if (target.length !== 3) throw new Error('Type the target as three numbers: L a b');
                   const set1 = swatch.sets.find((s) => s.name === swatch.spot);
@@ -309,7 +309,7 @@ export default function XeroxTools({ catalog = [], owner, onClose, start = 'stat
             <textarea rows={5} className="code-input" placeholder="Nix readings of the chart, patch 1 to 49 (Nix app CSV export, or one 'L a b' line per patch)" value={cal.text} onChange={(e) => setCal((q) => ({ ...q, text: e.target.value }))} />
             <div className="row" style={{ gap: 6 }}>
               <button className="btn small" onClick={async () => { const t = await readFileText(); if (t) setCal((q) => ({ ...q, text: t })); }}>Open CSV…</button>
-              {owner && <button className="btn primary small" disabled={!!busy || !cal.text.trim()} onClick={() => doing('cb', async () => {
+              {owner && <button className="btn btn-primary small" disabled={!!busy || !cal.text.trim()} onClick={() => doing('cb', async () => {
                 const r = await x('calBuild', { catalogId: cal.paper || firstPaper, text: cal.text });
                 setCfg(await x('config')); setCal((q) => ({ ...q, result: r }));
                 return `Calibrated from ${r.readings} readings. ${r.problems.length ? `Check: ${r.problems[0]}` : ''}`;
@@ -336,7 +336,7 @@ export default function XeroxTools({ catalog = [], owner, onClose, start = 'stat
                   <Num label="Back ↑ up" value={sh.by} onChange={(v) => up('by', v)} step={0.1} suffix="mm" width={70} />
                 </div>
                 <div className="help">Right / up as you look at that side. Negative moves left / down. Usually only the back needs moving.</div>
-                {owner && <button className="btn primary small" onClick={() => save(['imageShift'], 'Saved — 2-sided jobs on this paper are shifted from now on.')}>Save</button>}
+                {owner && <button className="btn btn-primary small" onClick={() => save(['imageShift'], 'Saved — 2-sided jobs on this paper are shifted from now on.')}>Save</button>}
               </div>);
             })()}
           </>)}

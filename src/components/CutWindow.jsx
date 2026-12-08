@@ -63,7 +63,7 @@ function Preview({ job, mediaMm, pos, onMove }) {
       <rect x={0} y={0} width={media} height={len} fill="#fdfdfb" stroke="#9aa0aa" strokeWidth={sw} />
       {over && <rect x={X(job.h + pos.y)} y={Y(pos.x)} width={job.h + pos.y - mediaMm} height={job.w} fill="rgba(255,90,95,.35)" />}
       {/* rulers from the origin: inches across (right to left) and down the roll */}
-      <g stroke="#9aa0aa" strokeWidth={sw * 0.8} fill="#6b7280" fontSize={fs * 0.62} fontFamily="system-ui, sans-serif">
+      <g style={{ stroke: 'var(--ink-muted)', fill: 'var(--ink-muted)' }} strokeWidth={sw * 0.8} fontSize={fs * 0.62} fontFamily="system-ui, sans-serif">
         {Array.from({ length: Math.floor(media / MM) + 1 }, (_, i) => {
           const major = i % rulerStep === 0;
           return <g key={`ra${i}`}><line x1={X(i * MM)} y1={0} x2={X(i * MM)} y2={major ? fs * 0.7 : fs * 0.3} />{major && i > 0 && <text x={X(i * MM) + fs * 0.12} y={fs * 1.3} stroke="none">{i}</text>}</g>;
@@ -89,7 +89,7 @@ function Preview({ job, mediaMm, pos, onMove }) {
       <rect x={media + pad * 0.75} y={-pad * 0.62} width={pad * 0.5} height={pad * 0.7} rx={pad * 0.1} fill="#3d6bd6" />
       <circle cx={media} cy={0} r={sw * 5} fill="#e5482b" />
       {/* sizes */}
-      <g stroke="#7a8190" strokeWidth={sw} fill="#c9ced8" fontSize={fs} fontFamily="system-ui, sans-serif">
+      <g style={{ stroke: 'var(--ink-muted)', fill: 'var(--ink-muted)' }} strokeWidth={sw} fontSize={fs} fontFamily="system-ui, sans-serif">
         <line x1={X(job.h + pos.y)} y1={-pad * 0.85} x2={X(pos.y)} y2={-pad * 0.85} />
         <text x={X(pos.y + job.h / 2)} y={-pad * 0.85 - fs * 0.45} textAnchor="middle" stroke="none">{(job.h / MM).toFixed(2)} in across{pos.y > 0.05 ? ` · ${(pos.y / MM).toFixed(2)} in from the right` : ''}</text>
         <line x1={-pad * 0.55} y1={Y(pos.x)} x2={-pad * 0.55} y2={Y(job.w + pos.x)} />
@@ -276,7 +276,7 @@ export default function CutWindow({ devices, jobs: queueJobs = [], groupsFor, ha
 
   return (
     <div className="modal-back">
-      <div className="modal cw">
+      <div className="modal dialog cw">
         <div className="modal-head"><h2>Send to be Cut</h2><button className="btn ghost small" onClick={onClose}>✕</button></div>
         <div className="cw-body">
           <div className="cw-left">
@@ -455,7 +455,7 @@ export default function CutWindow({ devices, jobs: queueJobs = [], groupsFor, ha
               <span>{cur ? (<>{cur.color && <i style={{ background: cur.color }} />}{jobs.length > 1 ? `${cur.name} · ${page + 1} of ${jobs.length}` : what === 'all' ? 'All colors combined' : cur.name}</>) : '—'}</span>
               <button className="btn ghost small" disabled={page >= jobs.length - 1} onClick={() => setPage(page + 1)}>▶</button>
             </div>
-            <div className="cw-stage"><Preview job={cur} mediaMm={mediaMm} pos={pos} onMove={setPos} /></div>
+            <div className="cw-stage canvas-area"><Preview job={cur} mediaMm={mediaMm} pos={pos} onMove={setPos} /></div>
             {cur && (
               <div className="cw-place">
                 <span className="muted small">Place on the roll — drag the job, or:</span>
@@ -487,7 +487,7 @@ export default function CutWindow({ devices, jobs: queueJobs = [], groupsFor, ha
           <div className="row">
             <button className="btn" disabled={busy || !cur} onClick={saveFile}>Save cut file…</button>
             <button className="btn" disabled={busy || !cur} onClick={areaTest} title="The blade stays up and runs once round the outside of the job, so you can see it fits">Area Test</button>
-            <button className="btn primary" disabled={busy || !cur} onClick={() => send(false)}>{busy ? 'Sending…' : 'Cut Now'}</button>
+            <button className="btn btn-primary" disabled={busy || !cur} onClick={() => send(false)}>{busy ? 'Sending…' : 'Cut Now'}</button>
             <button className="btn" disabled={busy || !cur} onClick={() => send(true)} title="Park every job in the queue, held, to cut later">Spool All</button>
             <button className="btn ghost" onClick={onClose}>Cancel</button>
           </div>

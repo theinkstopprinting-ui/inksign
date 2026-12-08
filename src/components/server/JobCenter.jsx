@@ -22,7 +22,7 @@ function Thumb({ id, updatedAt }) {
     api.server.thumb(id).then((b) => { if (live && b) setSrc(`data:image/png;base64,${b}`); }).catch(() => {});
     return () => { live = false; };
   }, [id, updatedAt > 0 && Math.floor(updatedAt / 60000)]);
-  return <div className="jc-thumb">{src ? <img src={src} alt="" /> : null}</div>;
+  return <div className="jc-thumb canvas-paper">{src ? <img src={src} alt="" /> : null}</div>;
 }
 
 export default function JobCenter({ owner, active }) {
@@ -127,7 +127,7 @@ export default function JobCenter({ owner, active }) {
         <div className="page-head"><div><h1>Xerox Server</h1><p className="muted">Fiery-style print server for the Xerox WorkCentre 7845.</p></div>
           {owner && <button className="btn" onClick={() => setDialog({ kind: 'setup' })}>Server setup…</button>}</div>
         {err ? <div className="empty"><b>{err}</b><div className="muted small" style={{ marginTop: 8 }}>{info?.role === 'client' ? `This PC uses the print server at ${info.address || '(no address set)'}.` : ''}</div>
-          {owner && <button className="btn primary" style={{ marginTop: 14 }} onClick={() => setDialog({ kind: 'setup' })}>Server setup…</button>}</div>
+          {owner && <button className="btn btn-primary" style={{ marginTop: 14 }} onClick={() => setDialog({ kind: 'setup' })}>Server setup…</button>}</div>
           : <div className="empty">Connecting to the print server…</div>}
         {dialog?.kind === 'setup' && <ServerSetup onClose={() => { setDialog(null); load(); }} />}
       </div>
@@ -147,7 +147,7 @@ export default function JobCenter({ owner, active }) {
           </p>
         </div>
         <div className="row">
-          <button className="btn primary" onClick={importFiles}>Import…</button>
+          <button className="btn btn-primary" onClick={importFiles}>Import…</button>
           <button className="btn" onClick={() => setDialog({ kind: 'catalog' })}>Paper catalog</button>
           <button className="btn" onClick={() => setDialog({ kind: 'profiler' })}>Profile maker</button>
           <button className="btn" onClick={() => setDialog({ kind: 'tools' })}>Xerox tools</button>
@@ -167,7 +167,7 @@ export default function JobCenter({ owner, active }) {
       </div>
 
       <div className="jc-actions">
-        <button className="btn primary" disabled={!can((j) => notBusy(j) && j.status !== 'waiting')} onClick={() => run('print')}>{one?.queue === 'printed' ? 'Reprint' : 'Print'}</button>
+        <button className="btn btn-primary" disabled={!can((j) => notBusy(j) && j.status !== 'waiting')} onClick={() => run('print')}>{one?.queue === 'printed' ? 'Reprint' : 'Print'}</button>
         <button className="btn" disabled={!can((j) => j.status === 'waiting' || j.queue === 'printed' || j.status === 'error')} onClick={() => run('hold')}>Hold</button>
         <button className="btn" disabled={!can(notBusy)} onClick={() => run('processHold')} title="Prepare the job for the printer now, so it prints right away later">Process & hold</button>
         <button className="btn" disabled={!can((j) => j.status !== 'printed')} onClick={() => run('printNext')}>Print next</button>
@@ -195,7 +195,7 @@ export default function JobCenter({ owner, active }) {
                   <tr key={j.id} className={`jc-row ${sel.includes(j.id) ? 'sel' : ''} ${j.rush ? 'rush' : ''}`} onClick={(e) => click(e, j.id)}
                     onDoubleClick={() => notBusy(j) && setDialog({ kind: 'props', job: j })}>
                     <td><Thumb id={j.id} updatedAt={j.createdAt} /></td>
-                    <td><span className={`pill ${STATUS[j.status]?.cls || 'pill-wait'}`}>{STATUS[j.status]?.label || j.status}</span>{j.rush && j.status !== 'printed' ? <div className="small warn-text">Next</div> : null}{j.printAt && j.status === 'waiting' ? <div className="small muted">at {new Date(j.printAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</div> : null}</td>
+                    <td><span className={`badge pill ${STATUS[j.status]?.cls || 'pill-wait'}`}>{STATUS[j.status]?.label || j.status}</span>{j.rush && j.status !== 'printed' ? <div className="small warn-text">Next</div> : null}{j.printAt && j.status === 'waiting' ? <div className="small muted">at {new Date(j.printAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</div> : null}</td>
                     <td><div className="jc-name">{j.name}</div><div className="small muted jc-msg">{j.inkflow?.label ? `Order ${j.inkflow.label} · ` : ''}{j.message}</div></td>
                     <td className="small nowrap" title={j.source === 'virtual-printer' ? `Windows printer on ${j.from}` : j.from}>{j.user || j.from || '—'}
                       <div className="muted">{fmtDate(queue === 'printed' ? j.printedAt : j.createdAt)}{j.printCount > 1 ? ` · ${j.printCount}×` : ''}</div></td>
@@ -214,7 +214,7 @@ export default function JobCenter({ owner, active }) {
           )}
         </div>
         {one && (
-          <aside className="jc-detail">
+          <aside className="jc-detail panel">
             <Thumb id={one.id} updatedAt={one.createdAt} />
             <div className="jc-name">{one.name}</div>
             <div className="small muted">{one.message}</div>

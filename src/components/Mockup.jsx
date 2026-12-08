@@ -147,14 +147,14 @@ export default function Mockup() {
 
   return (
     <div className="studio">
-      <div className="studio-left">
+      <div className="studio-left chrome">
         <h1>Mockup</h1>
-        <div className="tool-box">
-          <button className="btn primary wide" onClick={loadPhoto}>{photo ? 'Change photo…' : 'Load a photo…'}</button>
+        <div className="tool-box panel">
+          <button className="btn btn-primary wide" onClick={loadPhoto}>{photo ? 'Change photo…' : 'Load a photo…'}</button>
           <div className="help">A straight-on photo of the truck door, window or wall works best.</div>
         </div>
         {photo && (
-          <div className="tool-box">
+          <div className="tool-box panel">
             <div className="box-title">Scale</div>
             <label className="mini-field"><span>The two points are this far apart (in)</span>
               <input type="number" step="0.5" value={cal.inches} onChange={(e) => setInches(Number(e.target.value))} />
@@ -164,7 +164,7 @@ export default function Mockup() {
           </div>
         )}
         {photo && (
-          <div className="tool-box">
+          <div className="tool-box panel">
             <div className="box-title">Add</div>
             <button className="btn" onClick={useDesign}>Cut Studio design (vinyl)</button>
             <button className="btn" onClick={addGraphic}>Printed graphic (PNG / JPG)…</button>
@@ -176,7 +176,7 @@ export default function Mockup() {
           </button>
         ))}
         {sel && (
-          <div className="tool-box">
+          <div className="tool-box panel">
             <div className="box-title">{sel.name}</div>
             <div className="mini-row">
               <label className="mini-field"><span>Width (in)</span>
@@ -194,7 +194,7 @@ export default function Mockup() {
         )}
       </div>
 
-      <div className="studio-canvas light">
+      <div className="studio-canvas canvas-area light">
         {photo ? (
           <svg ref={svgRef} viewBox={`0 0 ${photo.w} ${photo.h}`} preserveAspectRatio="xMidYMid meet" onPointerDown={onDownBg} onPointerMove={onMove} onPointerUp={onUp}
             style={{ cursor: calMode ? 'crosshair' : 'default' }}>
@@ -204,24 +204,24 @@ export default function Mockup() {
                 {l.kind === 'image'
                   ? <image href={l.dataUrl} x={0} y={0} width={l.wMm} height={l.hMm} preserveAspectRatio="none" />
                   : byColor(l).map(([color, paths]) => <path key={color} d={pathD(paths)} fill={color} fillRule="evenodd" />)}
-                {l.id === selId && <rect x={0} y={0} width={l.wMm} height={l.hMm} fill="none" stroke="#ff7a1a" strokeWidth={lineW / k} strokeDasharray={`${(lineW * 4) / k} ${(lineW * 3) / k}`} />}
+                {l.id === selId && <rect x={0} y={0} width={l.wMm} height={l.hMm} fill="none" stroke="hsl(var(--primary))" strokeWidth={lineW / k} strokeDasharray={`${(lineW * 4) / k} ${(lineW * 3) / k}`} />}
               </g>
             ))}
-            {cal.pts.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r={lineW * 4} fill="#ff7a1a" />)}
-            {cal.pts.length === 2 && <line x1={cal.pts[0].x} y1={cal.pts[0].y} x2={cal.pts[1].x} y2={cal.pts[1].y} stroke="#ff7a1a" strokeWidth={lineW * 1.5} />}
+            {cal.pts.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r={lineW * 4} fill="hsl(var(--primary))" />)}
+            {cal.pts.length === 2 && <line x1={cal.pts[0].x} y1={cal.pts[0].y} x2={cal.pts[1].x} y2={cal.pts[1].y} stroke="hsl(var(--primary))" strokeWidth={lineW * 1.5} />}
           </svg>
         ) : <div className="canvas-empty dark">Load a photo of the vehicle, window or wall to start.</div>}
       </div>
 
-      <div className="studio-right">
-        <div className="tool-box">
+      <div className="studio-right chrome">
+        <div className="tool-box panel">
           <div className="box-title">Save</div>
-          <button className="btn primary wide" disabled={!photo} onClick={savePng}>Save mockup (PNG)…</button>
+          <button className="btn btn-primary wide" disabled={!photo} onClick={savePng}>Save mockup (PNG)…</button>
           <ProofButton disabled={!photo || !layers.length} label="Send mockup to an InkFlow order" makeProof={async () => ({ kind: 'png', name: `${photo.name} mockup.png`, note: 'Mockup from InkSign', payload: { dataUrl: await renderPng() } })} />
           <div className="help">Use it as the customer proof — attach it in InkFlow.</div>
         </div>
         {msg && <div className="studio-msg">{msg}</div>}
-        <div className="tool-box howto">
+        <div className="tool-box panel howto">
           <div className="box-title">How it works</div>
           <ol>
             <li>Load a photo taken straight on.</li>

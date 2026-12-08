@@ -29,7 +29,7 @@ export default function SheetPreview({ job, props, onClose }) {
   const duplex = (props || job.props)?.sides === 'two';
   return (
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal sp-modal">
+      <div className="modal dialog sp-modal">
         <div className="modal-head">
           <h2>Preview — {job.name}</h2>
           <button className="btn ghost" onClick={onClose}>✕</button>

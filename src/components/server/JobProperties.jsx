@@ -99,7 +99,7 @@ export default function JobProperties({ job, caps, catalog, profiles: serverProf
 
   return (
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal jp-modal">
+      <div className="modal dialog jp-modal">
         <div className="modal-head">
           <h2>Job properties — {job.name}</h2>
           <button className="btn ghost" onClick={onClose}>✕</button>
@@ -309,7 +309,7 @@ export default function JobProperties({ job, caps, catalog, profiles: serverProf
           <div className="row">
             <button className="btn ghost" onClick={onClose}>Cancel</button>
             <button className="btn" disabled={saving} onClick={() => save(false)}>OK</button>
-            <button className="btn primary" disabled={saving || problems.length > 0} onClick={() => save(true)}>{job.queue === 'printed' ? 'OK & reprint' : 'OK & print'}</button>
+            <button className="btn btn-primary" disabled={saving || problems.length > 0} onClick={() => save(true)}>{job.queue === 'printed' ? 'OK & reprint' : 'OK & print'}</button>
           </div>
         </div>
       </div>

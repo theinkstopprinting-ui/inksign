@@ -21,7 +21,7 @@ export default function Preflight({ items, purpose, bleedIn = 0 }) {
   const worst = rows.some((r) => r.level === 'error') ? 'error' : rows.some((r) => r.level === 'warn') ? 'warn' : 'ok';
   const count = rows.filter((r) => r.level === 'error' || r.level === 'warn').length;
   return (
-    <div className="tool-box">
+    <div className="tool-box panel">
       <div className="box-head" onClick={() => setOpen(!open)}>
         <span className="box-title">{open ? '▾' : '▸'} Preflight</span>
         <span className={`pf-${worst} small`}>{worst === 'ok' ? 'Ready' : `${count} to check`}</span>

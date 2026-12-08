@@ -32,7 +32,7 @@ export default function InventoryPage() {
                   <div className="card-title">{r.widthIn}" wide{r.color ? ` · ${r.color}` : ""}</div>
                   <div className="roll-left"><b>{Math.round(r.remainingFeet * 10) / 10}</b> ft left</div>
                   <div className="muted small">{[r.reorderFeet ? `reorder at ${r.reorderFeet} ft` : '', r.costPerFootCents ? `$${(r.costPerFootCents / 100).toFixed(2)}/ft` : '', r.location || ''].filter(Boolean).join(' · ')}</div>
-                  {isLow && <div className="pill pill-error" style={{ alignSelf: 'flex-start' }}>Reorder</div>}
+                  {isLow && <div className="badge pill pill-error" style={{ alignSelf: 'flex-start' }}>Reorder</div>}
                 </div>
               );
             })}

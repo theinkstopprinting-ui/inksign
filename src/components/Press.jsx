@@ -24,7 +24,7 @@ function ProductsDialog({ products, onSave, onClose }) {
   const up = (i, patch) => setList((l) => l.map((p, j) => (j === i ? { ...p, ...patch } : p)));
   return (
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal xt-modal">
+      <div className="modal dialog xt-modal">
         <div className="modal-head"><h2>Xerox products & prices</h2><button className="btn ghost" onClick={onClose}>✕</button></div>
         <p className="muted small">Pick a product in Press to set its size, bleed, layout and sides. With a price list ("250=45, 500=60") the quote uses it; quantities in between are priced per piece from the tier below.</p>
         <table className="table small">
@@ -46,7 +46,7 @@ function ProductsDialog({ products, onSave, onClose }) {
         </div>
         <div className="modal-foot">
           <button className="btn" onClick={onClose}>Cancel</button>
-          <button className="btn primary" onClick={() => onSave(list.map(({ priceText, ...p }) => ({ ...p, prices: parsePrices(priceText) })))}>Save</button>
+          <button className="btn btn-primary" onClick={() => onSave(list.map(({ priceText, ...p }) => ({ ...p, prices: parsePrices(priceText) })))}>Save</button>
         </div>
       </div>
     </div>
@@ -323,10 +323,10 @@ export default function Press({ devices, onJobsSent, incoming, onServerSent }) {
 
   return (
     <div className="studio">
-      <div className="studio-left">
+      <div className="studio-left chrome">
         <h1>Press</h1>
         <div className="muted small">Xerox imposition — business cards, postcards, booklets.</div>
-        <div className="tool-box">
+        <div className="tool-box panel">
           <div className="row" style={{ gap: 6 }}>
             <label className="mini-field" style={{ flex: 1 }}><span>Product</span>
               <select value={productId} onChange={(e) => pickProduct(e.target.value)}>
@@ -336,7 +336,7 @@ export default function Press({ devices, onJobsSent, incoming, onServerSent }) {
             </label>
             {xc && <button className="btn ghost small" title="Edit products and price lists" onClick={() => setEditProducts(true)}>Edit…</button>}
           </div>
-          <button className="btn primary wide" onClick={open}>Open PDF or image…</button>
+          <button className="btn btn-primary wide" onClick={open}>Open PDF or image…</button>
           {src && <div className="muted small">{src.name}.{src.ext} · {srcInfo?.pages} page{srcInfo?.pages > 1 ? 's' : ''}</div>}
           {srcInfo && <div className="thumbs">{srcInfo.thumbs.map((t, i) => <img key={i} src={t} alt="" />)}</div>}
           {src && src.ext !== 'pdf' && (<>
@@ -353,7 +353,7 @@ export default function Press({ devices, onJobsSent, incoming, onServerSent }) {
             })}</div>
           )}
         </div>
-        <div className="tool-box">
+        <div className="tool-box panel">
           <div className="box-title">Layout</div>
           {MODES.map((m) => (
             <label key={m.id} className="check"><input type="radio" checked={mode === m.id} onChange={() => setMode(m.id)} /> {m.name}</label>
@@ -367,7 +367,7 @@ export default function Press({ devices, onJobsSent, incoming, onServerSent }) {
           )}
           {server && autoBleed !== 'off' && <div className="help">Added on the Xerox Server when the job prints — the preview here shows the art as it is.</div>}
         </div>
-        <div className="tool-box">
+        <div className="tool-box panel">
           <label className="check"><input type="checkbox" checked={vdpOn} onChange={(e) => setVdpOn(e.target.checked)} /> <b>Variable data</b> — numbers, names on each piece</label>
           {vdpOn && (<>
             <div className="mini-row">
@@ -430,11 +430,11 @@ export default function Press({ devices, onJobsSent, incoming, onServerSent }) {
               </div>
             ))}
             <button className="btn small" onClick={() => setVdpFields((fs) => [...fs, { text: vdpSource === 'csv' ? `{${vdpData?.columns[0] || 'Name'}}` : '{Number}', xIn: Number(imgW) / 2, yIn: 0.5, sizePt: 14, font: 'Helvetica', align: 'center', color: '#000000' }])}>+ Add text</button>
-            <button className="btn primary" onClick={makeVdp}>Make the pieces</button>
+            <button className="btn btn-primary" onClick={makeVdp}>Make the pieces</button>
             <div className="help">Positions are from the top-left of the finished piece. "Center" puts the middle of the text at that spot. QR codes encode the text (e.g. a link with {ID}); pictures fit inside their box. USPS Intelligent Mail barcodes are not made here — use your mailing software's barcoded list and print its barcode font as text.</div>
           </>)}
         </div>
-        <div className="tool-box">
+        <div className="tool-box panel">
           <div className="box-title">Sheet & trim</div>
           {server ? (
             <label className="mini-field"><span>Paper (catalog)</span>
@@ -452,7 +452,7 @@ export default function Press({ devices, onJobsSent, incoming, onServerSent }) {
         </div>
       </div>
 
-      <div className="studio-canvas light press-canvas">
+      <div className="studio-canvas canvas-area light press-canvas">
         {preview ? (
           <div className="press-pages">
             {preview.images.map((im, i) => (
@@ -462,8 +462,8 @@ export default function Press({ devices, onJobsSent, incoming, onServerSent }) {
         ) : <div className="canvas-empty dark">{src ? (busy ? 'Laying out…' : '') : 'Open a PDF (with bleed) or an image to lay it out on the sheet.'}</div>}
       </div>
 
-      <div className="studio-right">
-        <div className={`tool-box ${server ? 'press-server' : ''}`}>
+      <div className="studio-right chrome">
+        <div className={`tool-box panel ${server ? 'press-server' : ''}`}>
           <div className="box-title">{server ? `Xerox Server${server.name ? ` (${server.name})` : ''}` : 'Printer'}</div>
           {srv && srv.catalog.length > 0 && <label className="check"><input type="checkbox" checked={useServer} onChange={(e) => setUseServer(e.target.checked)} /> Send through the Xerox Server</label>}
           {server ? (<>
@@ -508,7 +508,7 @@ export default function Press({ devices, onJobsSent, incoming, onServerSent }) {
           {order && <div className="order-tag">InkFlow order {order.label} — marked {order.status} there when the job finishes. <button className="btn ghost small" onClick={() => setOrder(null)}>Unlink</button></div>}
         </div>
 
-        <div className="tool-box stats">
+        <div className="tool-box panel stats">
           {mode === 'repeat'
             ? <NumIn label="Quantity needed (pieces)" value={qty} onChange={setQty} step={50} />
             : <NumIn label="Copies" value={copies} onChange={setCopies} step={1} />}
@@ -522,13 +522,13 @@ export default function Press({ devices, onJobsSent, incoming, onServerSent }) {
           </>)}
         </div>
         {info?.cutGuide?.length > 0 && (
-          <div className="tool-box">
+          <div className="tool-box panel">
             <button className="btn ghost small" onClick={() => setShowCut((v) => !v)}>{showCut ? '▾' : '▸'} Cutting guide ({info.cutGuide.length} steps)</button>
             {showCut && <ol className="small jc-cut">{info.cutGuide.map((c) => <li key={c.step}>{c.text}</li>)}</ol>}
           </div>
         )}
         {quote && xc && (
-          <div className="tool-box stats">
+          <div className="tool-box panel stats">
             <div className="box-title">Quote</div>
             {quote.lines.map((l) => <div key={l.label}><span>{l.label}</span><b>${l.amount.toFixed(2)}</b></div>)}
             <div><span>Cost</span><b>${quote.cost.toFixed(2)}</b></div>

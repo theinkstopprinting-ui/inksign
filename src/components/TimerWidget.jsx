@@ -56,7 +56,7 @@ export default function TimerWidget({ notice }) {
           <div className="timer-orders">
             {orders.map((o) => <button key={o.id} className={`piece ${order?.id === o.id ? 'on' : ''}`} onClick={() => setOrder(o)}><span>{o.number} {o.customer}</span></button>)}
           </div>
-          <div className="row"><button className="btn ghost small" onClick={() => setOpen(false)}>Cancel</button><button className="btn primary small" onClick={start}>Start{order ? '' : ' (no order)'}</button></div>
+          <div className="row"><button className="btn ghost small" onClick={() => setOpen(false)}>Cancel</button><button className="btn btn-primary small" onClick={start}>Start{order ? '' : ' (no order)'}</button></div>
         </div>
       )}
     </div>

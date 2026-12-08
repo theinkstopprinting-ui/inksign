@@ -46,7 +46,7 @@ export default function FlexiCapture({ devices, onClose }) {
 
   return (
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal fc-modal">
+      <div className="modal dialog fc-modal">
         <div className="modal-head"><h2><Icon name="info" /> Learn from Flexi</h2><button className="btn ghost" onClick={onClose}>✕</button></div>
         <p className="muted">Flexi sends one small test job to InkSign instead of the machine. InkSign saves it so it can be made to send <b>exactly</b> the same commands. Nothing prints or cuts while you do this.</p>
 
@@ -96,7 +96,7 @@ export default function FlexiCapture({ devices, onClose }) {
                 </ol>
                 <div className="row">
                   {st?.listening ? <button className="btn" onClick={stop}>Stop listening</button>
-                    : <button className="btn primary" disabled={!dev} onClick={listen}><Icon name="dot" size={14} /> Start listening</button>}
+                    : <button className="btn btn-primary" disabled={!dev} onClick={listen}><Icon name="dot" size={14} /> Start listening</button>}
                   <label className="mini-field" style={{ maxWidth: 110 }}><span>Port</span><input type="number" value={port} onChange={(e) => setPort(Number(e.target.value) || 9100)} disabled={st?.listening} /></label>
                   {st?.listening && <span className="fc-live"><i />Listening on port {st.port}{recv ? ` — receiving ${mb(recv)}…` : ' — send the job from Flexi now'}</span>}
                 </div>
@@ -107,7 +107,7 @@ export default function FlexiCapture({ devices, onClose }) {
                   <li>Send the test file from Flexi to that setup (cut jobs: Flexi asks you to confirm the mark scan — click OK).</li>
                   <li>Click <b>Pick the file Flexi saved</b>. Then put the port back the same way.</li>
                 </ol>
-                <button className="btn primary" disabled={!dev} onClick={pick}><Icon name="file" size={15} /> Pick the file Flexi saved…</button>
+                <button className="btn btn-primary" disabled={!dev} onClick={pick}><Icon name="file" size={15} /> Pick the file Flexi saved…</button>
               </>)}
             </div>
           </section>
@@ -124,7 +124,7 @@ export default function FlexiCapture({ devices, onClose }) {
           </section>
         </div>
         {msg && <div className="studio-msg">{msg}</div>}
-        <div className="modal-foot"><span className="muted small">One capture per machine is enough to start; the print & cut one teaches the mark reading.</span><button className="btn primary" onClick={onClose}>Done</button></div>
+        <div className="modal-foot"><span className="muted small">One capture per machine is enough to start; the print & cut one teaches the mark reading.</span><button className="btn btn-primary" onClick={onClose}>Done</button></div>
       </div>
     </div>
   );

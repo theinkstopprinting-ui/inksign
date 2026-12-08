@@ -79,7 +79,7 @@ export default function AlignTest({ devices, onDevicesChanged, onClose }) {
           <label className="dz-field"><span>Cut landed up by (mm, minus = down)</span><input type="number" step={0.1} value={upMm} onChange={(e) => setUpMm(e.target.value)} /></label>
         </div>
         <div className="row">
-          <button className="btn primary" disabled={!cutter || busy || (!r && !u)} onClick={() => save({ regOffsetXmm: +((Number(cal.regOffsetXmm) || 0) - r).toFixed(2), regOffsetYmm: +((Number(cal.regOffsetYmm) || 0) - u).toFixed(2) })}>3. Save correction</button>
+          <button className="btn btn-primary" disabled={!cutter || busy || (!r && !u)} onClick={() => save({ regOffsetXmm: +((Number(cal.regOffsetXmm) || 0) - r).toFixed(2), regOffsetYmm: +((Number(cal.regOffsetYmm) || 0) - u).toFixed(2) })}>3. Save correction</button>
           {(Number(cal.regOffsetXmm) || Number(cal.regOffsetYmm)) ? <button className="btn" disabled={busy} onClick={() => save({ regOffsetXmm: 0, regOffsetYmm: 0 })}>Reset to 0</button> : null}
         </div>
         <p className="muted small">Saved for {cutter?.name || 'this cutter'} now: X {Number(cal.regOffsetXmm || 0).toFixed(2)} mm · Y {Number(cal.regOffsetYmm || 0).toFixed(2)} mm · rotate {cal.regRotate || 0}°</p>

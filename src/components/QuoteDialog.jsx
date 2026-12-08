@@ -42,7 +42,7 @@ export default function QuoteDialog({ lines: initial, defaultName, makeProof, on
   };
   return (
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal modal-wide">
+      <div className="modal dialog modal-wide">
         <div className="modal-head"><h2>InkFlow quote</h2><button className="btn ghost" onClick={onClose}>✕</button></div>
         <div className="seg" style={{ margin: '10px 0' }}>
           <button className={mode === 'new' ? 'on' : ''} onClick={() => { setMode('new'); setPick(null); setQ(''); }}>New quote for a customer</button>
@@ -72,7 +72,7 @@ export default function QuoteDialog({ lines: initial, defaultName, makeProof, on
         {mode === 'new' && <label className="mini-field" style={{ marginTop: 8 }}><span>Job title (optional)</span><input className="btn" value={nickname} onChange={(e) => setNickname(e.target.value)} /></label>}
         {makeProof && <label className="check" style={{ marginTop: 8 }}><input type="checkbox" checked={attach} onChange={(e) => setAttach(e.target.checked)} /> Attach the proof</label>}
         {msg && <div className="studio-msg" style={{ marginTop: 8 }}>{msg}</div>}
-        <div className="modal-foot"><span /><div className="row"><button className="btn" onClick={onClose}>Close</button><button className="btn primary" disabled={busy || !pick} onClick={go}>{busy ? 'Working…' : mode === 'new' ? 'Create quote' : 'Add to order'}</button></div></div>
+        <div className="modal-foot"><span /><div className="row"><button className="btn" onClick={onClose}>Close</button><button className="btn btn-primary" disabled={busy || !pick} onClick={go}>{busy ? 'Working…' : mode === 'new' ? 'Create quote' : 'Add to order'}</button></div></div>
       </div>
     </div>
   );

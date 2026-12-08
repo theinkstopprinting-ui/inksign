@@ -14,7 +14,7 @@ export default function LoginScreen({ users, onIn }) {
   };
   return (
     <div className="login">
-      <div className="login-box">
+      <div className="login-box panel">
         <div className="brand"><span className="logo">◆</span> InkSign</div>
         {!who ? (<>
           <p className="muted">Who's using InkSign?</p>
@@ -22,7 +22,7 @@ export default function LoginScreen({ users, onIn }) {
         </>) : (<>
           <p>Hi {who.name} — your PIN:</p>
           <input autoFocus type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 8))} onKeyDown={(e) => e.key === 'Enter' && go()} />
-          <div className="row"><button className="btn ghost" onClick={() => { setWho(null); setPin(''); }}>Back</button><button className="btn primary" onClick={go}>Sign in</button></div>
+          <div className="row"><button className="btn ghost" onClick={() => { setWho(null); setPin(''); }}>Back</button><button className="btn btn-primary" onClick={go}>Sign in</button></div>
           {err && <div className="error">{err}</div>}
         </>)}
       </div>

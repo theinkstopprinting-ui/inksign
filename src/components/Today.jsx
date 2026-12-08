@@ -55,7 +55,7 @@ export default function Today({ jobs = [], devices = [], openIn }) {
           const mine = items.filter((x) => x.lane === lane.id);
           const w = waiting(lane);
           return (
-            <section key={lane.id} className="today-lane">
+            <section key={lane.id} className="today-lane panel">
               <div className="today-lane-head">
                 <b>{lane.title}</b>
                 <span className="muted small">{mine.length} to do{w.length ? ` · ${w.length} in the queue` : ''}</span>

@@ -38,7 +38,7 @@ export default function BackupCard() {
       </div>
       <label className="check" style={{ marginTop: 8 }}><input type="checkbox" checked={st.auto} disabled={!st.folder} onChange={(e) => saveCfg({ auto: e.target.checked })} /> Back up by itself once a day (keeps the last 14)</label>
       <div className="row" style={{ marginTop: 8, flexWrap: 'wrap' }}>
-        <button className="btn primary" disabled={busy || !st.folder} onClick={now}>Back up now</button>
+        <button className="btn btn-primary" disabled={busy || !st.folder} onClick={now}>Back up now</button>
         <button className="btn" disabled={busy} onClick={restore}>Restore from a backup…</button>
         <span className="muted small">{st.last ? `Last backup ${new Date(st.last.at).toLocaleString()}` : 'No backup yet'}</span>
       </div>

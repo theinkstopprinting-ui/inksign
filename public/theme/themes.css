@@ -1,0 +1,186 @@
+/* ============================================================================
+   InkFlow looks — Light and Dark — for the shop's other apps (InkRIP, InkSign…)
+
+   Load order:  themes.css  then  midnight.css  then  theme-picker.js
+   The picker puts one of these on <html>:
+     (nothing)          → Light   (InkFlow's light palette)
+     class="dark"       → Dark
+     class="dark midnight" → Midnight (midnight.css layers on top of dark)
+
+   Source of truth: inkflow/app/globals.css (:root, .dark). Keep in step.
+   Colours are HSL triples so you can write hsl(var(--primary) / 0.5).
+   The accent (--primary / --ring) is overridden by the picker's accent setting.
+   ============================================================================ */
+
+/* ---- Light (default) ----------------------------------------------------- */
+:root {
+  --background: 220 25% 97%;
+  --foreground: 222 45% 10%;
+  --card: 0 0% 100%;
+  --card-foreground: 222 45% 10%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 222 45% 10%;
+  --primary: 196 95% 27%;          /* process cyan, pressed dark */
+  --primary-foreground: 0 0% 100%;
+  --secondary: 220 18% 93%;
+  --secondary-foreground: 222 40% 16%;
+  --muted: 220 18% 93%;
+  --muted-foreground: 220 12% 42%;
+  --accent: 196 80% 94%;
+  --accent-foreground: 196 95% 22%;
+  --destructive: 350 78% 48%;
+  --destructive-foreground: 0 0% 100%;
+  --success: 152 60% 36%;
+  --warning: 38 92% 45%;
+  --border: 220 16% 87%;
+  --input: 220 16% 84%;
+  --ring: 196 95% 30%;
+  --radius: 0.75rem;
+
+  color-scheme: light;
+  background-color: hsl(var(--background));
+  color: hsl(var(--foreground));
+  font-family: "Poppins", system-ui, sans-serif;
+}
+
+/* ---- Dark ---------------------------------------------------------------- */
+.dark {
+  --background: 222 30% 9%;
+  --foreground: 210 20% 96%;
+  --card: 222 26% 12%;
+  --card-foreground: 210 20% 96%;
+  --popover: 222 26% 13%;
+  --popover-foreground: 210 20% 96%;
+  --primary: 196 90% 45%;
+  --primary-foreground: 222 45% 8%;
+  --secondary: 222 20% 18%;
+  --secondary-foreground: 210 20% 96%;
+  --muted: 222 20% 18%;
+  --muted-foreground: 215 15% 68%;
+  --accent: 196 60% 22%;
+  --accent-foreground: 0 0% 100%;
+  --destructive: 350 70% 52%;
+  --destructive-foreground: 0 0% 100%;
+  --success: 152 60% 45%;
+  --warning: 38 92% 55%;
+  --border: 222 18% 24%;
+  --input: 222 18% 28%;
+  --ring: 196 90% 50%;
+
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  background-color: hsl(var(--background));
+  color: hsl(var(--foreground));
+}
+code, kbd, .mono, .amount {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- the same class names as midnight.css, for Light and Dark ------------
+   midnight.css restyles these when Midnight is on, so an app only ever uses
+   one set of class names.                                                   */
+.panel, .card {
+  background-color: hsl(var(--card));
+  color: hsl(var(--card-foreground));
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+}
+.menu, .dialog, .popover {
+  background-color: hsl(var(--popover));
+  color: hsl(var(--popover-foreground));
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius);
+  box-shadow: 0 16px 40px -16px rgb(0 0 0 / 0.35);
+}
+.chrome {
+  background-color: hsl(var(--card));
+  border-color: hsl(var(--border));
+  color: hsl(var(--foreground));
+}
+.chrome .section-label {
+  color: hsl(var(--muted-foreground));
+  font-size: 0.625rem; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase;
+}
+.chrome .nav-item { border-radius: 0.5rem; padding: 0.5rem 0.75rem; color: hsl(var(--foreground) / 0.8); }
+.chrome .nav-item:hover { color: hsl(var(--foreground)); background: hsl(var(--muted)); }
+.chrome .nav-item.active, .chrome [aria-current="page"] {
+  color: hsl(var(--primary));
+  background-color: hsl(var(--primary) / 0.1);
+  font-weight: 600;
+}
+
+.btn {
+  border-radius: 0.5rem; font-weight: 500; transition: all .15s; cursor: pointer;
+  border: 1px solid hsl(var(--input)); background: hsl(var(--card)); color: hsl(var(--foreground));
+  padding: 0.5rem 0.9rem; font: inherit;
+}
+.btn:hover { background: hsl(var(--muted)); }
+.btn:active { transform: scale(0.98); }
+.btn-primary { background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); border-color: transparent; }
+.btn-primary:hover { background: hsl(var(--primary) / 0.9); }
+
+input, select, textarea {
+  background: hsl(var(--card)); color: hsl(var(--foreground));
+  border: 1px solid hsl(var(--input)); border-radius: 0.5rem; font: inherit;
+}
+input:focus, select:focus, textarea:focus {
+  outline: none; border-color: hsl(var(--ring)); box-shadow: 0 0 0 3px hsl(var(--ring) / 0.2);
+}
+
+.badge { border-radius: 9999px; padding: 0.125rem 0.5rem; font-size: 0.75rem; font-weight: 600; border: 1px solid; }
+.badge-ok      { background: #ecfdf5; border-color: #a7f3d0; color: #047857; }
+.badge-warn    { background: #fffbeb; border-color: #fde68a; color: #b45309; }
+.badge-error   { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
+.badge-info    { background: #f0f9ff; border-color: #bae6fd; color: #0369a1; }
+.badge-neutral { background: #f8fafc; border-color: #e2e8f0; color: #475569; }
+/* In Dark (and Midnight) badges are tints with light text, never light boxes */
+.dark .badge-ok      { background: rgb(16 185 129 / .14); border-color: rgb(16 185 129 / .35); color: #6ee7b7; }
+.dark .badge-warn    { background: rgb(245 158 11 / .14); border-color: rgb(245 158 11 / .35); color: #fcd34d; }
+.dark .badge-error   { background: rgb(239 68 68 / .14);  border-color: rgb(239 68 68 / .35);  color: #fca5a5; }
+.dark .badge-info    { background: rgb(14 165 233 / .14); border-color: rgb(14 165 233 / .35); color: #7dd3fc; }
+.dark .badge-neutral { background: rgb(100 116 139 / .14); border-color: rgb(100 116 139 / .35); color: #cbd5e1; }
+
+@keyframes inkflow-enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.enter { animation: inkflow-enter .22s ease-out both; }
+@keyframes inkflow-shimmer { 0% { background-position: -400px 0; } 100% { background-position: 400px 0; } }
+.skeleton {
+  border-radius: .5rem; background-size: 800px 100%;
+  background-image: linear-gradient(90deg, hsl(var(--muted)) 0%, hsl(var(--muted) / .45) 50%, hsl(var(--muted)) 100%);
+  animation: inkflow-shimmer 1.3s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) { .enter, .skeleton { animation: none; } }
+
+/* Print previews: a neutral grey work area in every look */
+.canvas-area { background: #e5e7eb; }
+.dark .canvas-area { background: #0b0d10; }
+.canvas-paper { background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / .08), 0 20px 50px -20px rgb(0 0 0 / .45); }
+
+/* ---- the style picker (theme-picker.js renders this) --------------------- */
+.ink-picker { display: grid; gap: 1rem; }
+.ink-picker h4 { margin: 0 0 .5rem; font-size: .8rem; font-weight: 600; color: hsl(var(--muted-foreground)); }
+.ink-picker-themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: .6rem; }
+.ink-theme-card {
+  text-align: left; cursor: pointer; font: inherit; color: hsl(var(--foreground));
+  border: 1px solid hsl(var(--border)); border-radius: var(--radius);
+  background: hsl(var(--card)); padding: .5rem; transition: border-color .15s, box-shadow .15s;
+}
+.ink-theme-card:hover { border-color: hsl(var(--primary) / .5); }
+.ink-theme-card[aria-pressed="true"] { border-color: hsl(var(--primary)); box-shadow: 0 0 0 2px hsl(var(--primary) / .35); }
+.ink-theme-card .swatch { height: 52px; border-radius: .5rem; margin-bottom: .45rem; position: relative; overflow: hidden; }
+.ink-theme-card .swatch::after {
+  content: ""; position: absolute; left: 10px; top: 10px; width: 46%; height: 10px; border-radius: 4px;
+  background: var(--sw-accent, #0e7490);
+}
+.ink-theme-card .name { font-size: .85rem; font-weight: 600; display: block; }
+.ink-theme-card .hint { font-size: .72rem; color: hsl(var(--muted-foreground)); display: block; }
+.ink-picker-accents { display: flex; flex-wrap: wrap; gap: .45rem; }
+.ink-accent {
+  width: 28px; height: 28px; border-radius: 9999px; cursor: pointer; padding: 0;
+  border: 2px solid hsl(var(--background)); box-shadow: 0 0 0 1px hsl(var(--border));
+}
+.ink-accent[aria-pressed="true"] { box-shadow: 0 0 0 2px hsl(var(--foreground)); }

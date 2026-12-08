@@ -110,12 +110,12 @@ export default function Orders({ openIn, focusOrder, goSettings }) {
                         {it.notes && <div className="small">{it.notes}</div>}
                       </td>
                       <td className="muted small nowrap" title={(it.files || []).map((f) => f.name).join('\n')}>{nFiles} file{nFiles === 1 ? '' : 's'}</td>
-                      <td><span className={`pill pill-job-${DONE.includes(it.status) ? 'done' : 'queued'}`}>{it.status || 'to do'}</span></td>
+                      <td><span className={`badge pill pill-job-${DONE.includes(it.status) ? 'done' : 'queued'}`}>{it.status || 'to do'}</span></td>
                       <td className="nowrap">
                         <select className="btn small" value={target} onChange={(e) => setTargets((t) => ({ ...t, [key]: e.target.value }))}>
                           {TARGETS.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
                         </select>{' '}
-                        <button className="btn primary small" disabled={!!busy || !nFiles} onClick={() => send(o, it)}>
+                        <button className="btn btn-primary small" disabled={!!busy || !nFiles} onClick={() => send(o, it)}>
                           {busy === key ? 'Loading…' : 'Open'}
                         </button>{' '}
                         <button className="btn ghost small" onClick={() => mark(o, it, 'done')}>Mark done</button>

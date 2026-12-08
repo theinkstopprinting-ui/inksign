@@ -35,7 +35,7 @@ export default function ProofButton({ order, makeProof, label = 'Send proof to I
       {msg && <div className="studio-msg">{msg}</div>}
       {picking && (
         <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && setPicking(false)}>
-          <div className="modal">
+          <div className="modal dialog">
             <div className="modal-head"><h2>Attach the proof to which order?</h2><button className="btn ghost" onClick={() => setPicking(false)}>✕</button></div>
             <input className="btn" style={{ width: '100%', margin: '10px 0' }} placeholder="Search orders…" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
             {orders === null && <div className="muted">Loading orders…</div>}

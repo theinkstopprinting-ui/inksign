@@ -138,7 +138,7 @@ export default function DeviceEditor({ catalog, device, onClose, onSaved }) {
 
   return (
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal">
+      <div className="modal dialog">
         <div className="modal-head">
           <h2>{device ? `Settings — ${device.name}` : preset ? `Add ${preset.name}` : 'Add a device'}</h2>
           <button className="btn ghost" onClick={onClose}>✕</button>
@@ -187,7 +187,7 @@ export default function DeviceEditor({ catalog, device, onClose, onSaved }) {
           <div className="row">
             {!device && preset && <button className="btn ghost" onClick={() => setPresetId(null)}>← Back</button>}
             <button className="btn" onClick={onClose}>Cancel</button>
-            {preset && <button className="btn primary" onClick={save}>Save</button>}
+            {preset && <button className="btn btn-primary" onClick={save}>Save</button>}
           </div>
         </div>
       </div>

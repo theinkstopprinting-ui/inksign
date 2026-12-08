@@ -37,7 +37,7 @@ export default function HistoryPage({ devices, onJobsSent }) {
                   <td>{h.name}{h.meta?.feet ? <div className="muted small">{h.meta.feet.toFixed(1)} ft of roll</div> : null}</td>
                   <td>{h.deviceName}</td>
                   <td>{h.user || ''}</td>
-                  <td><span className={`pill pill-job-${h.status}`}>{h.status}</span></td>
+                  <td><span className={`badge pill pill-job-${h.status}`}>{h.status}</span></td>
                   <td className="nowrap">
                     {h.action !== 'test' && h.status !== 'cancelled' && (<>
                       <select className="btn small" value={target[h.id] || h.deviceId} onChange={(e) => setTarget((t) => ({ ...t, [h.id]: e.target.value }))}>

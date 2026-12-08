@@ -19,7 +19,7 @@ export default function MaintenancePanel({ owner }) {
   return (
     <section className="card" style={{ marginBottom: 18 }}>
       <div className="card-top">
-        <div><div className="card-title">Maintenance {dueCount ? <span className="pill pill-error">{dueCount} due</span> : <span className="pill pill-ok">up to date</span>}</div>
+        <div><div className="card-title">Maintenance {dueCount ? <span className="badge pill pill-error">{dueCount} due</span> : <span className="badge pill pill-ok">up to date</span>}</div>
           <div className="muted small">Counts days, meters cut and square feet printed for each machine. Mark a task done when you've done it.</div></div>
         <button className="btn small" onClick={async () => setLog(log ? null : await api.maint.log())}>{log ? 'Hide log' : 'Log'}</button>
       </div>
@@ -50,7 +50,7 @@ export default function MaintenancePanel({ owner }) {
       )}
       {editing && (
         <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && setEditing(null)}>
-          <div className="modal">
+          <div className="modal dialog">
             <div className="modal-head"><h2>Maintenance — {editing.deviceName}</h2><button className="btn ghost" onClick={() => setEditing(null)}>✕</button></div>
             <p className="muted small">A task is due when any of its limits is reached. Leave a limit blank to skip it.</p>
             {editing.tasks.map((t, i) => (
@@ -64,7 +64,7 @@ export default function MaintenancePanel({ owner }) {
               </div>
             ))}
             <button className="btn small" onClick={() => setEditing((ed) => ({ ...ed, tasks: [...ed.tasks, { name: 'New task', everyDays: 30, everyCutM: '', everySqft: '' }] }))}>+ Add task</button>
-            <div className="modal-foot"><span /><div className="row"><button className="btn" onClick={() => setEditing(null)}>Cancel</button><button className="btn primary" onClick={saveTasks}>Save</button></div></div>
+            <div className="modal-foot"><span /><div className="row"><button className="btn" onClick={() => setEditing(null)}>Cancel</button><button className="btn btn-primary" onClick={saveTasks}>Save</button></div></div>
           </div>
         </div>
       )}

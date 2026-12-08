@@ -98,8 +98,8 @@ function Ruler({ axis, view, size, onGuideStart, cursor }) {
   return (
     <svg className={`dz-ruler dz-ruler-${axis}`} width={axis === 'x' ? len : RULER} height={axis === 'x' ? RULER : len}
       onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); onGuideStart(axis === 'x' ? 'y' : 'x', e); }}>
-      <g stroke="#6b7383" fontSize="9" fill="#9aa2b1">{ticks}</g>
-      {cur != null && (axis === 'x' ? <line x1={cur} x2={cur} y1={0} y2={RULER} stroke="#ff7a1a" /> : <line y1={cur} y2={cur} x1={0} x2={RULER} stroke="#ff7a1a" />)}
+      <g style={{ stroke: 'var(--ink-muted)', fill: 'var(--ink-muted)' }} fontSize="9" fontFamily="JetBrains Mono, ui-monospace, monospace">{ticks}</g>
+      {cur != null && (axis === 'x' ? <line x1={cur} x2={cur} y1={0} y2={RULER} stroke="hsl(var(--primary))" /> : <line y1={cur} y2={cur} x1={0} x2={RULER} stroke="hsl(var(--primary))" />)}
     </svg>
   );
 }
@@ -558,18 +558,18 @@ const Canvas = forwardRef(function Canvas(props, ref) {
     if (!drag) return null;
     if (drag.kind === 'marquee' || drag.kind === 'zoomrect') {
       const x = Math.min(drag.a.x, drag.b.x), y = Math.min(drag.a.y, drag.b.y);
-      return <rect x={x} y={y} width={Math.abs(drag.b.x - drag.a.x)} height={Math.abs(drag.b.y - drag.a.y)} fill="rgba(255,122,26,.08)" stroke="#ff7a1a" strokeDasharray="4 3" strokeWidth={1} vectorEffect="non-scaling-stroke" />;
+      return <rect x={x} y={y} width={Math.abs(drag.b.x - drag.a.x)} height={Math.abs(drag.b.y - drag.a.y)} fill="hsl(var(--primary) / .08)" stroke="hsl(var(--primary))" strokeDasharray="4 3" strokeWidth={1} vectorEffect="non-scaling-stroke" />;
     }
     if (drag.kind === 'draw') {
-      if (drag.t === 'line') return <line x1={drag.a.x} y1={drag.a.y} x2={drag.b.x} y2={drag.b.y} stroke="#ff7a1a" strokeWidth={1} vectorEffect="non-scaling-stroke" />;
+      if (drag.t === 'line') return <line x1={drag.a.x} y1={drag.a.y} x2={drag.b.x} y2={drag.b.y} stroke="hsl(var(--primary))" strokeWidth={1} vectorEffect="non-scaling-stroke" />;
       const x = Math.min(drag.a.x, drag.b.x), y = Math.min(drag.a.y, drag.b.y);
-      return <rect x={x} y={y} width={Math.abs(drag.b.x - drag.a.x)} height={Math.abs(drag.b.y - drag.a.y)} fill="none" stroke="#ff7a1a" strokeWidth={1} vectorEffect="non-scaling-stroke" rx={drag.t === 'ellipse' ? Math.abs(drag.b.x - drag.a.x) / 2 : 0} />;
+      return <rect x={x} y={y} width={Math.abs(drag.b.x - drag.a.x)} height={Math.abs(drag.b.y - drag.a.y)} fill="none" stroke="hsl(var(--primary))" strokeWidth={1} vectorEffect="non-scaling-stroke" rx={drag.t === 'ellipse' ? Math.abs(drag.b.x - drag.a.x) / 2 : 0} />;
     }
     return null;
   };
 
   return (
-    <div className="dz-canvas" ref={wrap} style={{ cursor: cursorFor() }}
+    <div className="dz-canvas canvas-area" ref={wrap} style={{ cursor: cursorFor() }}
       onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={() => { setCursor(null); onCursor(null); }}
       onContextMenu={(e) => e.preventDefault()}>
       <svg className="dz-svg" width={size.w} height={size.h}>
@@ -585,7 +585,7 @@ const Canvas = forwardRef(function Canvas(props, ref) {
             return (
               <g pointerEvents="none">
                 {L.map(([x, y, w, h], i) => <rect key={`rm${i}`} x={x} y={y} width={w} height={h} fill="#000" />)}
-                {W > 2 * c && H > 2 * c && <rect x={c} y={c} width={W - 2 * c} height={H - 2 * c} fill="none" stroke="#ff7a1a" strokeDasharray="8 5" strokeWidth={1} vectorEffect="non-scaling-stroke" />}
+                {W > 2 * c && H > 2 * c && <rect x={c} y={c} width={W - 2 * c} height={H - 2 * c} fill="none" stroke="hsl(var(--primary))" strokeDasharray="8 5" strokeWidth={1} vectorEffect="non-scaling-stroke" />}
               </g>
             );
           })()}
@@ -606,27 +606,27 @@ const Canvas = forwardRef(function Canvas(props, ref) {
           })}
           {sb && tool === 'select' && !drag?.kind?.match(/move|rotate/) && (
             <g>
-              <rect x={sb.minX} y={sb.minY} width={sb.w} height={sb.h} fill="none" stroke="#ff7a1a" strokeWidth={1} vectorEffect="non-scaling-stroke" pointerEvents="none" />
-              <line x1={sb.cx} x2={sb.cx} y1={sb.minY} y2={sb.minY - 22 / z} stroke="#ff7a1a" strokeWidth={1} vectorEffect="non-scaling-stroke" />
-              <circle cx={sb.cx} cy={sb.minY - 22 / z} r={hs * 0.65} fill="#fff" stroke="#ff7a1a" strokeWidth={1.5} vectorEffect="non-scaling-stroke"
+              <rect x={sb.minX} y={sb.minY} width={sb.w} height={sb.h} fill="none" stroke="hsl(var(--primary))" strokeWidth={1} vectorEffect="non-scaling-stroke" pointerEvents="none" />
+              <line x1={sb.cx} x2={sb.cx} y1={sb.minY} y2={sb.minY - 22 / z} stroke="hsl(var(--primary))" strokeWidth={1} vectorEffect="non-scaling-stroke" />
+              <circle cx={sb.cx} cy={sb.minY - 22 / z} r={hs * 0.65} fill="#fff" stroke="hsl(var(--primary))" strokeWidth={1.5} vectorEffect="non-scaling-stroke"
                 style={{ cursor: 'grab' }} onPointerDown={(e) => handleDown('rot', e)} />
               {!selObjs.every((o) => o.locked) && HANDLES.map(([h, fx, fy]) => (
                 <rect key={h} x={sb.minX + sb.w * fx - hs / 2} y={sb.minY + sb.h * fy - hs / 2} width={hs} height={hs}
-                  fill="#fff" stroke="#ff7a1a" strokeWidth={1.5} vectorEffect="non-scaling-stroke" style={{ cursor: CURSORS[h] }}
+                  fill="#fff" stroke="hsl(var(--primary))" strokeWidth={1.5} vectorEffect="non-scaling-stroke" style={{ cursor: CURSORS[h] }}
                   onPointerDown={(e) => handleDown(h, e)} />
               ))}
             </g>
           )}
           {nodePts && nodePts.map((path, pi) => path.slice(0, isClosed(path) ? -1 : undefined).map((q, ki) => (
             <rect key={`n${pi}-${ki}`} x={q.x - hs * 0.4} y={q.y - hs * 0.4} width={hs * 0.8} height={hs * 0.8}
-              fill={nodeSel && nodeSel.pi === pi && nodeSel.ki === ki ? '#ff7a1a' : '#fff'} stroke="#2a6bff" strokeWidth={1} vectorEffect="non-scaling-stroke" />
+              fill={nodeSel && nodeSel.pi === pi && nodeSel.ki === ki ? 'hsl(var(--primary))' : '#fff'} stroke="#2a6bff" strokeWidth={1} vectorEffect="non-scaling-stroke" />
           )))}
           {pen && (
             <g pointerEvents="none">
-              <path d={D.pathD(penPaths([...pen.pts, ...(pen.hover ? [pen.hover] : [])], false))} fill="none" stroke="#ff7a1a" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+              <path d={D.pathD(penPaths([...pen.pts, ...(pen.hover ? [pen.hover] : [])], false))} fill="none" stroke="hsl(var(--primary))" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
               {pen.pts.map((q, i) => (
                 <g key={i}>
-                  <rect x={q.x - hs * 0.4} y={q.y - hs * 0.4} width={hs * 0.8} height={hs * 0.8} fill="#fff" stroke="#ff7a1a" strokeWidth={1} vectorEffect="non-scaling-stroke" />
+                  <rect x={q.x - hs * 0.4} y={q.y - hs * 0.4} width={hs * 0.8} height={hs * 0.8} fill="#fff" stroke="hsl(var(--primary))" strokeWidth={1} vectorEffect="non-scaling-stroke" />
                   {q.h && <><line x1={2 * q.x - q.h.x} y1={2 * q.y - q.h.y} x2={q.h.x} y2={q.h.y} stroke="#2a6bff" strokeWidth={1} vectorEffect="non-scaling-stroke" /><circle cx={q.h.x} cy={q.h.y} r={hs * 0.35} fill="#2a6bff" /></>}
                 </g>
               ))}

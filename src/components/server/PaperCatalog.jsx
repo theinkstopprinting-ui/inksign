@@ -35,7 +35,7 @@ export default function PaperCatalog({ caps, owner, state, onClose, onProfile })
 
   return (
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal pc-modal">
+      <div className="modal dialog pc-modal">
         <div className="modal-head">
           <h2>Paper catalog</h2>
           <button className="btn ghost" onClick={onClose}>✕</button>
@@ -110,7 +110,7 @@ export default function PaperCatalog({ caps, owner, state, onClose, onProfile })
         {msg && <div className="studio-msg">{msg}</div>}
         <div className="modal-foot">
           <span className="muted small">{list.length} papers · shared with every PC that uses this print server</span>
-          <div className="row"><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn primary" onClick={save}>Save</button></div>
+          <div className="row"><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn btn-primary" onClick={save}>Save</button></div>
         </div>
       </div>
     </div>

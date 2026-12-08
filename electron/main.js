@@ -34,7 +34,7 @@ process.on('unhandledRejection', (e) => { try { require('./log').log('error', 'U
 function createWindow() {
   win = new BrowserWindow({
     width: 1320, height: 860, minWidth: 980, minHeight: 640,
-    backgroundColor: '#121418', title: 'InkSign', show: !smoke,
+    backgroundColor: '#000000', title: 'InkSign', show: !smoke,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
   });
   win.removeMenu();

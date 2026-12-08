@@ -1,0 +1,153 @@
+/* ============================================================================
+   InkFlow "Midnight" theme — drop-in stylesheet for the shop's other apps
+   (InkRIP, InkSign, DTF Prep, Imposition…), so they look like InkFlow.
+
+   Source of truth: inkflow/app/globals.css (html.midnight). Keep in step.
+   Plain CSS, no build step needed. Works with or without Tailwind.
+
+   Use:  <html class="midnight">  (or put class="midnight" on your app root)
+   Colours are HSL triples so you can write hsl(var(--primary) / 0.5).
+   ============================================================================ */
+
+/* ---- fonts (copy the .woff2 files from inkflow/app/fonts) ---------------- */
+@font-face { font-family: "Poppins"; src: url("./fonts/poppins-latin-400-normal.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Poppins"; src: url("./fonts/poppins-latin-500-normal.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "Poppins"; src: url("./fonts/poppins-latin-600-normal.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "Poppins"; src: url("./fonts/poppins-latin-700-normal.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url("./fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2"); font-weight: 100 800; font-display: swap; }
+
+/* ---- colours ------------------------------------------------------------- */
+.midnight {
+  /* The Ink Stop accent: process cyan #23B0D7. Change only this to re-tint everything. */
+  --primary: 193 72% 49%;
+  --primary-foreground: 222 45% 8%;
+  --ring: 193 72% 49%;
+
+  --background: 0 0% 0%;          /* true black */
+  --foreground: 210 25% 96%;      /* main text */
+  --card: 222 32% 6%;             /* panels (used at 74% for glass) */
+  --card-foreground: 210 25% 96%;
+  --popover: 222 30% 7%;          /* menus, dialogs (used at 92%) */
+  --popover-foreground: 210 20% 96%;
+  --secondary: 222 28% 11%;
+  --muted: 222 28% 11%;           /* quiet fills, hover rows */
+  --muted-foreground: 215 16% 66%;/* secondary text — never darker than this */
+  --border: 215 32% 15%;
+  --input: 215 32% 19%;
+  --destructive: 350 70% 52%;
+  --success: 152 60% 45%;
+  --warning: 38 92% 55%;
+  --radius: 0.75rem;              /* cards 12px, buttons/inputs 8px */
+
+  color-scheme: dark;
+  background-color: #000;
+  color: hsl(var(--foreground));
+  font-family: "Poppins", system-ui, sans-serif;
+}
+.midnight code, .midnight kbd, .midnight .mono, .midnight .amount {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- the page: black with two faint accent glows ------------------------ */
+.midnight body, .midnight.app-root {
+  background:
+    radial-gradient(1100px 600px at 88% -8%, hsl(var(--primary) / 0.11), transparent 62%),
+    radial-gradient(900px 520px at -8% 108%, hsl(var(--primary) / 0.07), transparent 60%),
+    #000;
+  background-attachment: fixed;
+}
+
+/* ---- glass panels -------------------------------------------------------- */
+.midnight .panel, .midnight .card {
+  background-color: hsl(var(--card) / 0.74);
+  -webkit-backdrop-filter: blur(14px) saturate(1.25);
+  backdrop-filter: blur(14px) saturate(1.25);
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius);
+  box-shadow:
+    0 0 0 1px hsl(var(--primary) / 0.07),
+    0 10px 34px -18px hsl(var(--primary) / 0.5);   /* the glowing edge */
+}
+.midnight .menu, .midnight .dialog, .midnight .popover {
+  background-color: hsl(var(--popover) / 0.92);
+  -webkit-backdrop-filter: blur(18px) saturate(1.25);
+  backdrop-filter: blur(18px) saturate(1.25);
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius);
+  box-shadow: 0 24px 60px -20px rgb(0 0 0 / 0.8);
+}
+
+/* ---- sidebar / toolbar ("chrome"): smoked glass -------------------------- */
+.midnight .chrome {
+  background-color: rgb(6 8 12 / 0.82);
+  -webkit-backdrop-filter: blur(18px) saturate(1.3);
+  backdrop-filter: blur(18px) saturate(1.3);
+  border-color: hsl(var(--primary) / 0.16);
+  color: hsl(215 22% 80%);
+}
+.midnight .chrome .section-label {
+  color: hsl(215 16% 56%);
+  font-size: 0.625rem; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase;
+}
+.midnight .chrome .nav-item { border-radius: 0.5rem; padding: 0.5rem 0.75rem; }
+.midnight .chrome .nav-item:hover { color: #fff; background: rgb(255 255 255 / 0.05); }
+.midnight .chrome .nav-item.active, .midnight .chrome [aria-current="page"] {
+  color: #fff;
+  background-color: hsl(var(--primary) / 0.2);
+  box-shadow: inset 0 0 0 1px hsl(var(--primary) / 0.35), 0 0 18px -8px hsl(var(--primary) / 0.8);
+}
+
+/* ---- buttons & fields ---------------------------------------------------- */
+.midnight .btn {
+  border-radius: 0.5rem; font-weight: 500; transition: all .15s;
+  border: 1px solid hsl(var(--input)); background: hsl(0 0% 0% / 0.4); color: hsl(var(--foreground));
+}
+.midnight .btn:hover { border-color: hsl(var(--primary) / 0.4); background: hsl(var(--primary) / 0.08); }
+.midnight .btn:active { transform: scale(0.98); }
+.midnight .btn-primary {
+  background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); border-color: transparent;
+  box-shadow: 0 0 20px -6px hsl(var(--primary) / 0.75);          /* the glow */
+}
+.midnight .btn-primary:hover { background: hsl(var(--primary) / 0.9); }
+.midnight input, .midnight select, .midnight textarea {
+  background: hsl(0 0% 0% / 0.55); color: hsl(var(--foreground));
+  border: 1px solid hsl(var(--input)); border-radius: 0.5rem;
+}
+.midnight input:focus, .midnight select:focus, .midnight textarea:focus {
+  outline: none; border-color: hsl(var(--primary) / 0.6); box-shadow: 0 0 0 3px hsl(var(--primary) / 0.25);
+}
+
+/* ---- status badges: soft tint + light text, never light boxes ----------- */
+.midnight .badge { border-radius: 9999px; padding: 0.125rem 0.5rem; font-size: 0.75rem; font-weight: 600; border: 1px solid; }
+.midnight .badge-ok      { background: rgb(16 185 129 / .14); border-color: rgb(16 185 129 / .35); color: #6ee7b7; }
+.midnight .badge-warn    { background: rgb(245 158 11 / .14); border-color: rgb(245 158 11 / .35); color: #fcd34d; }
+.midnight .badge-error   { background: rgb(239 68 68 / .14);  border-color: rgb(239 68 68 / .35);  color: #fca5a5; }
+.midnight .badge-info    { background: rgb(14 165 233 / .14); border-color: rgb(14 165 233 / .35); color: #7dd3fc; }
+.midnight .badge-neutral { background: rgb(100 116 139 / .14); border-color: rgb(100 116 139 / .35); color: #cbd5e1; }
+
+/* ---- scrollbars: invisible until hovered, glow while dragged ------------ */
+.midnight * { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+.midnight *:hover { scrollbar-color: hsl(var(--muted-foreground) / .35) transparent; }
+.midnight *:active { scrollbar-color: hsl(var(--primary) / .7) transparent; }
+.midnight ::-webkit-scrollbar { width: 10px; height: 10px; }
+.midnight ::-webkit-scrollbar-track, .midnight ::-webkit-scrollbar-corner { background: transparent; }
+.midnight ::-webkit-scrollbar-thumb { background: transparent; border: 3px solid transparent; border-radius: 9999px; background-clip: padding-box; }
+.midnight *:hover::-webkit-scrollbar-thumb { background-color: hsl(var(--muted-foreground) / .35); }
+.midnight ::-webkit-scrollbar-thumb:hover, .midnight ::-webkit-scrollbar-thumb:active { background-color: hsl(var(--primary) / .7); border-width: 2px; }
+
+/* ---- motion -------------------------------------------------------------- */
+@keyframes inkflow-enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.midnight .enter { animation: inkflow-enter .22s ease-out both; }
+@keyframes inkflow-shimmer { 0% { background-position: -400px 0; } 100% { background-position: 400px 0; } }
+.midnight .skeleton {
+  border-radius: .5rem; background-size: 800px 100%;
+  background-image: linear-gradient(90deg, hsl(var(--muted)) 0%, hsl(var(--muted) / .45) 50%, hsl(var(--muted)) 100%);
+  animation: inkflow-shimmer 1.3s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) { .midnight .enter, .midnight .skeleton { animation: none; } }
+
+/* ---- canvases & previews (RIP / layout) ---------------------------------- */
+/* The work area stays neutral so print colours are judged correctly:        */
+.midnight .canvas-area { background: #0b0d10; }            /* not pure black, not tinted */
+.midnight .canvas-paper { background: #fff; box-shadow: 0 0 0 1px rgb(255 255 255 / .08), 0 20px 50px -20px #000; }

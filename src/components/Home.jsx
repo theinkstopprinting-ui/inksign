@@ -42,7 +42,7 @@ export default function Home({ devices, statuses, jobs, userName, go }) {
 
       <div className="make-grid">
         {MAKE.map((m) => (
-          <button key={m.tab} className="make-card" onClick={() => go(m.tab)}>
+          <button key={m.tab} className="make-card panel" onClick={() => go(m.tab)}>
             <span className="make-icon"><Icon name={m.icon} size={28} /></span>
             <span className="make-title">{m.title}</span>
             <span className="make-text">{m.text}</span>
@@ -58,7 +58,7 @@ export default function Home({ devices, statuses, jobs, userName, go }) {
       )}
 
       <div className="home-cols">
-        <section className="home-panel">
+        <section className="home-panel panel">
           <div className="home-panel-head"><h2>Machines</h2><button className="btn ghost small" onClick={() => go('devices')}>Manage</button></div>
           {devices.length ? devices.map((d) => (
             <div key={d.id} className="machine-row">
@@ -69,18 +69,18 @@ export default function Home({ devices, statuses, jobs, userName, go }) {
           )) : <div className="muted">No machines yet — add them in Devices.</div>}
         </section>
 
-        <section className="home-panel">
+        <section className="home-panel panel">
           <div className="home-panel-head"><h2>Right now</h2><button className="btn ghost small" onClick={() => go('queue')}>Job queue</button></div>
           {active.length ? active.slice(0, 6).map((j) => (
             <div key={j.id} className="job-row">
-              <span className={`pill pill-job-${j.status}`}>{j.status === 'held' ? 'Held' : j.status === 'sending' ? 'Sending' : 'Waiting'}</span>
+              <span className={`badge pill pill-job-${j.status}`}>{j.status === 'held' ? 'Held' : j.status === 'sending' ? 'Sending' : 'Waiting'}</span>
               <span className="job-name">{j.name}<small>{j.deviceName}</small></span>
             </div>
           )) : <div className="muted">Nothing waiting. Xerox jobs are in <button className="link" onClick={() => go('server')}>Xerox Server</button>.</div>}
           <div className="home-panel-head" style={{ marginTop: 16 }}><h2>Recently finished</h2><button className="btn ghost small" onClick={() => go('history')}>History</button></div>
           {history.length ? history.map((h) => (
             <div key={h.id} className="job-row">
-              <span className={`pill ${h.status === 'error' ? 'pill-error' : 'pill-ok'}`}>{h.status === 'error' ? 'Failed' : 'Done'}</span>
+              <span className={`badge pill ${h.status === 'error' ? 'pill-error' : 'pill-ok'}`}>{h.status === 'error' ? 'Failed' : 'Done'}</span>
               <span className="job-name">{h.name}<small>{h.deviceName} · {fmtAgo(h.finishedAt)}</small></span>
             </div>
           )) : <div className="muted">Finished jobs show up here.</div>}

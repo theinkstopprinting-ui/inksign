@@ -203,8 +203,8 @@ export default function PrintWindow({ devices, jobs = [], source, previewPdfBase
 
   return (
     <div className="modal-back" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="pw">
-        <div className="pw-head">
+      <div className="pw dialog">
+        <div className="pw-head chrome">
           <div className="pw-printer">
             <select value={deviceId} onChange={(e) => setDeviceId(e.target.value)}>
               {printers.map((d) => <option key={d.id} value={d.id}>{d.name}{d.config?.host ? ` @ ${d.config.host}` : ''}</option>)}
@@ -419,12 +419,12 @@ export default function PrintWindow({ devices, jobs = [], source, previewPdfBase
             )}
           </div>
 
-          <div className="pw-right">
+          <div className="pw-right canvas-area">
             <Preview media={media} p={p} sz={sz} set={set} job={job} thumb={thumb} onMove={(x, y) => up({ x: Math.max(0, x), y: Math.max(0, y) })} isRoll={isRoll} />
           </div>
         </div>
 
-        <div className="pw-foot">
+        <div className="pw-foot chrome">
           <label className="pw-name">Job name <input type="text" value={jobName} onChange={(e) => setJobName(e.target.value)} /></label>
           <div className="pw-sum">
             {isRoll ? <>Printed {fmt(sz.w, 2)}″ × {fmt(sz.h, 2)}″{set.copies > 1 ? ` × ${set.copies}` : ''}{p.tiles > 1 ? ` in ${p.tiles} panels` : ''} · uses {usedFt < 1 ? `${fmt(p.usedL, 1)}″` : `${usedFt.toFixed(2)} ft`} of media ({sqft.toFixed(1)} sq ft)</> : `${fmt(job.w, 2)}″ × ${fmt(job.h, 2)}″ page`}
@@ -438,7 +438,7 @@ export default function PrintWindow({ devices, jobs = [], source, previewPdfBase
           <span className="error">{err || (isRoll && p.problems[0]) || ''}</span>
           <div className="row">
             <button className="btn" onClick={onClose}>Done</button>
-            <button className="btn primary" disabled={!dev || busy || (isRoll && p.problems.length > 0)} onClick={send}>{busy ? 'Sending…' : sendMode === 'hold' ? 'Send to queue' : 'Send'}</button>
+            <button className="btn btn-primary" disabled={!dev || busy || (isRoll && p.problems.length > 0)} onClick={send}>{busy ? 'Sending…' : sendMode === 'hold' ? 'Send to queue' : 'Send'}</button>
           </div>
         </div>
       </div>
@@ -524,14 +524,14 @@ function Preview({ media, p, sz, set, job, thumb, onMove, isRoll }) {
                 {thumb ? <image href={thumb} x={0} y={0} width={W0} height={H0} transform={imgTf} preserveAspectRatio="none" />
                   : <rect x={0} y={0} width={sz.w} height={sz.h} fill="#9fc6ff" />}
               </svg>
-              <rect x={X} y={Y} width={pc.w * z} height={pc.h * z} fill="none" stroke={i === 0 ? '#ff7a1a' : '#e46b1a'} strokeWidth={i === 0 ? 2 : 1} />
+              <rect x={X} y={Y} width={pc.w * z} height={pc.h * z} fill="none" stroke={i === 0 ? 'hsl(var(--primary))' : 'hsl(var(--primary) / .7)'} strokeWidth={i === 0 ? 2 : 1} />
               {(pc.tile > 0 || p.pieces.length > 1) && <text x={X + 4} y={Y + 14} className="pw-piece-label">{pc.tile ? `Panel ${pc.tile}` : ''}{pc.tile && pc.copy > 1 ? ` · ` : ''}{p.pieces.length > 1 && (!pc.tile || pc.copy > 1) ? `Copy ${pc.copy}` : ''}</text>}
             </g>
           );
         })}
         {p.labels.map((l, i) => <rect key={`l${i}`} x={sx(mr + l.x) - Math.min(p.usedW, 120) * z} y={sy(l.y + LABEL_MM - 2)} width={Math.min(p.usedW, 120) * z} height={(LABEL_MM - 3) * z} fill="#d7dbe2" />)}
         {/* origin */}
-        <circle cx={sx(mr)} cy={sy(0)} r={5} fill="#ff7a1a" />
+        <circle cx={sx(mr)} cy={sy(0)} r={5} fill="hsl(var(--primary))" />
         <text x={sx(mr) - 8} y={sy(0) - 8} textAnchor="end" className="pw-origin">origin</text>
         <text x={sx(M / 2)} y={sy(0) + 14} textAnchor="middle" className="pw-feed">▲ first out of the printer</text>
       </svg>

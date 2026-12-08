@@ -30,7 +30,7 @@ export default function MaterialsEditor({ settings, onClose, onSave }) {
 
   return (
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal modal-wide">
+      <div className="modal dialog modal-wide">
         <div className="modal-head"><h2>Materials, colors & pricing</h2><button className="btn ghost" onClick={onClose}>✕</button></div>
         <p className="muted small">Force and speed are sent to the cutter with each job (blank = use the cutter panel). Do a test cut on scrap to find the right numbers for each material, then save them here.</p>
         <div className="mat-table">
@@ -89,7 +89,7 @@ export default function MaterialsEditor({ settings, onClose, onSave }) {
         </div>
         <div className="modal-foot"><span /><div className="row">
           <button className="btn" onClick={onClose}>Cancel</button>
-          <button className="btn primary" onClick={() => onSave({ materials, pricing, colors, wideMedia, inkCostPerMl: inkCost })}>Save</button>
+          <button className="btn btn-primary" onClick={() => onSave({ materials, pricing, colors, wideMedia, inkCostPerMl: inkCost })}>Save</button>
         </div></div>
       </div>
     </div>

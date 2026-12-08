@@ -87,7 +87,7 @@ export default function ContourPanel({ count, hasImage, sig, unit, units, comput
       {err && <p className="error small">{err}</p>}
       {outside && <p className="error small">This contour goes outside the registration marks. Move the art in, or use Registration marks › fit the page.</p>}
       <div className="row">
-        <button className="btn primary" disabled={!paths || !paths.length || busy} onClick={() => onApply(paths, p)}>{busy ? 'Working…' : 'Apply'}</button>
+        <button className="btn btn-primary" disabled={!paths || !paths.length || busy} onClick={() => onApply(paths, p)}>{busy ? 'Working…' : 'Apply'}</button>
         <button className="btn" onClick={() => setP({ ...DEFAULTS })}>Reset</button>
       </div>
 

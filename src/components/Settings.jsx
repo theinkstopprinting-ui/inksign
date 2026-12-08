@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import ShopSettings from './ShopSettings.jsx';
 import BackupCard from './BackupCard.jsx';
+import AppearanceCard from './AppearanceCard.jsx';
 
 const api = window.inksign;
 const clean = (m) => String(m || '').replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
@@ -34,9 +35,11 @@ export default function Settings({ devices, onUsersChanged }) {
   return (
     <div className="settings-page">
       <header className="page-head">
-        <div><h1>Settings</h1><p className="muted">InkFlow link, watch folders and updates.</p></div>
-        <div className="row">{saved && <span className="muted small">{saved}</span>}<button className="btn primary" onClick={save}>Save settings</button></div>
+        <div><h1>Settings</h1><p className="muted">Appearance, InkFlow link, watch folders and updates.</p></div>
+        <div className="row">{saved && <span className="muted small">{saved}</span>}<button className="btn btn-primary" onClick={save}>Save settings</button></div>
       </header>
+
+      <AppearanceCard />
 
       <section className="card">
         <h2 className="card-title">InkFlow</h2>
@@ -112,8 +115,8 @@ export default function Settings({ devices, onUsersChanged }) {
         </p>
         <div className="row" style={{ marginTop: 6, flexWrap: 'wrap' }}>
           <button className="btn" onClick={async () => { await save(); setUpd(await api.updates.check()); }}>Check now</button>
-          {upd?.status === 'available' && <button className="btn primary" onClick={() => api.updates.install()}>Download InkSign {upd.newVersion}</button>}
-          {upd?.status === 'ready' && <button className="btn primary" onClick={() => api.updates.install()}>Restart to update</button>}
+          {upd?.status === 'available' && <button className="btn btn-primary" onClick={() => api.updates.install()}>Download InkSign {upd.newVersion}</button>}
+          {upd?.status === 'ready' && <button className="btn btn-primary" onClick={() => api.updates.install()}>Restart to update</button>}
           <span className="muted small">You have version {upd?.version}{upd?.message ? ` · ${upd.message}` : ''}</span>
         </div>
         {upd?.notes && <p className="help" style={{ whiteSpace: 'pre-line' }}>{upd.notes}</p>}

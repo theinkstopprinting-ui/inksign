@@ -96,7 +96,7 @@ const RollCanvas = forwardRef(function RollCanvas({ widthIn, heightIn, children,
 
   const { scale, ox, oy } = view;
   return (
-    <div className={`rollcanvas ${light ? '' : 'dark'}`} ref={box} onWheel={onWheel} onMouseDown={onDown} onMouseMove={onMove} onMouseUp={onUp} onMouseLeave={() => { drag.current = null; }}>
+    <div className={`rollcanvas canvas-area ${light ? '' : 'dark'}`} ref={box} onWheel={onWheel} onMouseDown={onDown} onMouseMove={onMove} onMouseUp={onUp} onMouseLeave={() => { drag.current = null; }}>
       <div className="ruler-corner" title="Inches">in</div>
       <Ruler dir="x" scale={scale} offset={ox} length={size.w} />
       <Ruler dir="y" scale={scale} offset={oy} length={size.h} />

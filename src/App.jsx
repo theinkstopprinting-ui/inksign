@@ -7,6 +7,7 @@ import Usage from './components/Usage.jsx';
 import Orders from './components/Orders.jsx';
 import Today from './components/Today.jsx';
 import Settings from './components/Settings.jsx';
+import AppearanceCard from './components/AppearanceCard.jsx';
 import Mockup from './components/Mockup.jsx';
 import ColorPage from './components/ColorPage.jsx';
 import LoginScreen from './components/LoginScreen.jsx';
@@ -134,7 +135,7 @@ export default function App() {
 
   return (
     <div className="app">
-      <aside className={`sidebar ${narrow ? 'narrow' : ''}`}>
+      <aside className={`sidebar chrome ${narrow ? 'narrow' : ''}`}>
         <div className="brand">
           <span className="logo">◆</span><span className="brand-name">InkSign</span>
           <button className="nav-toggle" title={narrow ? 'Show menu names' : 'Make the menu narrow'} onClick={toggleNarrow}>{narrow ? '»' : '«'}</button>
@@ -142,12 +143,12 @@ export default function App() {
         <nav>
           {NAV.map((g, gi) => (
             <div key={gi} className="nav-group">
-              {g.title && <div className="nav-title">{g.title}</div>}
+              {g.title && <div className="nav-title section-label">{g.title}</div>}
               {g.items.map(([id, label, icon, help]) => (
-                <button key={id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)} title={narrow ? `${label} — ${help}` : help}>
+                <button key={id} className={`nav-item ${tab === id ? 'active' : ''}`} aria-current={tab === id ? 'page' : undefined} onClick={() => setTab(id)} title={narrow ? `${label} — ${help}` : help}>
                   <Icon name={icon} />
                   <span className="nav-label">{label}</span>
-                  {id === 'queue' && active > 0 && <span className="badge">{active}</span>}
+                  {id === 'queue' && active > 0 && <span className="nav-count">{active}</span>}
                 </button>
               ))}
             </div>
@@ -169,7 +170,7 @@ export default function App() {
         </div>
       </aside>
       <div className="main-col">
-        <header className="topbar">
+        <header className="topbar chrome">
           <div className="topbar-title"><b>{LABEL[tab]?.label}</b><span className="muted">{LABEL[tab]?.help}</span></div>
           <div className="topbar-machines">
             {devices.map((d) => {
@@ -201,7 +202,7 @@ export default function App() {
         {tab === 'usage' && <Usage jobs={jobs} />}
         {tab === 'color' && <ColorPage devices={devices} />}
         {tab === 'settings' && (owner ? <Settings devices={devices} onUsersChanged={loadUsers} />
-          : <div className="card"><h2 className="card-title">Settings</h2><p className="muted">Only an owner can change settings. Sign out and sign in as an owner.</p></div>)}
+          : <div className="settings-page"><AppearanceCard /><div className="card"><h2 className="card-title">Settings</h2><p className="muted">Only an owner can change the shop settings. Sign out and sign in as an owner.</p></div></div>)}
       </main>
       </div>
       <div className="toasts">

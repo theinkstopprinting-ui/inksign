@@ -2,8 +2,12 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'" />
     <title>InkSign</title>
+    <!-- InkFlow looks (Light, Dark, Midnight) — copied from inkflow/docs/midnight-theme. The picker runs before paint. -->
+    <link rel="stylesheet" href="./theme/themes.css" />
+    <link rel="stylesheet" href="./theme/midnight.css" />
+    <script src="./theme/theme-picker.js"></script>
   </head>
   <body><div id="root"></div><script type="module" src="/src/main.jsx"></script></body>
 </html>

@@ -53,7 +53,7 @@ function Scanner({ kind, n, scans, setScans, nixInfo, onNix, getPatches }) {
   return (
     <div className="pm-scan">
       <div className="row">
-        {connected ? <span className="pill pill-ok">Nix connected{nixInfo.device?.name ? ` — ${nixInfo.device.name}` : ''}</span>
+        {connected ? <span className="badge pill pill-ok">Nix connected{nixInfo.device?.name ? ` — ${nixInfo.device.name}` : ''}</span>
           : <button className="btn small" disabled={busy} onClick={connect}>{busy ? 'Connecting…' : 'Connect the Nix'}</button>}
         <span className="muted small">{done} of {list?.length || '…'} patches read</span>
       </div>
@@ -68,7 +68,7 @@ function Scanner({ kind, n, scans, setScans, nixInfo, onNix, getPatches }) {
             </div>
           </div>
           <div className="row">
-            <button ref={btn} className="btn primary" disabled={busy} onClick={scan} autoFocus>{busy ? 'Reading…' : `Scan patch ${at}`}</button>
+            <button ref={btn} className="btn btn-primary" disabled={busy} onClick={scan} autoFocus>{busy ? 'Reading…' : `Scan patch ${at}`}</button>
             <button className="btn small" disabled={at <= 1} onClick={() => setAt((a) => Math.max(1, a - 1))}>◀ Back</button>
             <button className="btn small" disabled={at >= list.length} onClick={() => setAt((a) => Math.min(list.length, a + 1))}>Skip ▶</button>
             <label className="mini-field" style={{ maxWidth: 110 }}><span>Go to patch</span><input type="number" min="1" max={list.length} value={at} onChange={(e) => setAt(Math.max(1, Math.min(list.length, Number(e.target.value) || 1)))} /></label>
@@ -123,7 +123,7 @@ export function NixSetup({ info, onChange }) {
   const [msg, setMsg] = useState('');
   const run = async (fn) => { setMsg(''); try { await fn(); } catch (e) { setMsg(cleanErr(e)); } onChange(); };
   return (
-    <div className="tool-box">
+    <div className="tool-box panel">
       <div className="box-title">Nix Mini on USB</div>
       <div className="stats small">
         <div><span>NixBridge</span><b>{info?.bridge ? info.bridge : info?.windows === false ? 'Windows only' : 'not found'}</b></div>
@@ -194,7 +194,7 @@ export default function ProfileMaker({ caps, catalog, owner, paperId, onClose })
 
   return (
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal pm-modal">
+      <div className="modal dialog pm-modal">
         <div className="modal-head"><h2>Profile maker — Xerox 7845</h2><button className="btn ghost" onClick={onClose}>✕</button></div>
         <p className="muted small">Same system as InkRIP's: print a chart, read it with the Nix, InkSign builds the ICC profile. One profile per paper (and print quality). Run the Xerox's own color calibration first, and again every few weeks.</p>
         <div className="seg" style={{ margin: '8px 0 12px' }}>
@@ -204,7 +204,7 @@ export default function ProfileMaker({ caps, catalog, owner, paperId, onClose })
         {tab === 'nix' && <NixSetup info={nixInfo} onChange={loadNix} />}
 
         {tab === 'new' && (<div className="pm-steps">
-          <section className="tool-box">
+          <section className="tool-box panel">
             <div className="box-title"><span className="pm-step">1</span> Print the chart</div>
             <div className="mini-row">
               <label className="mini-field"><span>Paper</span>
@@ -218,21 +218,21 @@ export default function ProfileMaker({ caps, catalog, owner, paperId, onClose })
               </label>
             </div>
             <div className="row">
-              <button className="btn primary" disabled={!!busy || !paper} onClick={() => printChart('main')}>{busy === 'chart' ? 'Sending…' : 'Print the chart'}</button>
+              <button className="btn btn-primary" disabled={!!busy || !paper} onClick={() => printChart('main')}>{busy === 'chart' ? 'Sending…' : 'Print the chart'}</button>
               <span className="help">Prints at 100% with InkSign color management off, from the paper's tray. Let it rest 10 minutes before reading.</span>
             </div>
             {sent && <div className="ok-text small">Sent "{sent.job.name}" — {sent.pages} page{sent.pages > 1 ? 's' : ''}, {sent.patches} patches ({sent.code}). {sent.job.queue === 'held' ? sent.job.message : 'Printing now.'}</div>}
           </section>
-          <section className="tool-box">
+          <section className="tool-box panel">
             <div className="box-title"><span className="pm-step">2</span> Read it with the Nix</div>
             <Measure key={draftKey} kind="main" n={count} text={text} setText={setText} nixInfo={nixInfo} onNix={loadNix} />
           </section>
-          <section className="tool-box">
+          <section className="tool-box panel">
             <div className="box-title"><span className="pm-step">3</span> Check the readings</div>
             <button className="btn" disabled={!!busy || !text.trim()} onClick={check}>{busy === 'check' ? 'Checking…' : 'Check readings'}</button>
             <CheckResult r={checkRes} />
           </section>
-          <section className="tool-box">
+          <section className="tool-box panel">
             <div className="box-title"><span className="pm-step">4</span> Build the profile</div>
             <label className="mini-field"><span>Profile name</span><input type="text" value={name} onChange={(e) => setName(e.target.value)} /></label>
             <div className="mini-row">
@@ -242,7 +242,7 @@ export default function ProfileMaker({ caps, catalog, owner, paperId, onClose })
               </label>
             </div>
             <label className="check"><input type="checkbox" checked={assign} onChange={(e) => setAssign(e.target.checked)} /> Use it for "{entry?.name}" in the paper catalog</label>
-            <button className="btn primary" disabled={!!busy || !text.trim() || !owner} onClick={build}>{busy === 'build' ? 'Building (about 5 s)…' : 'Build profile'}</button>
+            <button className="btn btn-primary" disabled={!!busy || !text.trim() || !owner} onClick={build}>{busy === 'build' ? 'Building (about 5 s)…' : 'Build profile'}</button>
             {!owner && <div className="help">Only an owner can build profiles.</div>}
             {built && !built.added && (
               <div className="pm-result">
@@ -258,26 +258,26 @@ export default function ProfileMaker({ caps, catalog, owner, paperId, onClose })
         </div>)}
 
         {tab === 'topup' && (<div className="pm-steps">
-          <section className="tool-box">
+          <section className="tool-box panel">
             <div className="box-title">Top-up: 100 hard colors (blues, teals, greens, purples, oranges, darks)</div>
             {topups.length ? (<>
               <label className="mini-field"><span>Profile</span>
                 <select value={topId} onChange={(e) => setTopId(e.target.value)}>{topups.map((t) => <option key={t.id} value={t.id}>{t.name} — {t.paperName}{t.toppedUp ? ' (topped up)' : ''}</option>)}</select>
               </label>
               {top && <div className="help">Readings so far: {Object.entries(top.counts).map(([k, v]) => `${k}: ${v}`).join(' · ')}. Prints on {top.paperName}, quality {caps.quality.find((q) => q.key === top.quality)?.label || top.quality}.</div>}
-              <button className="btn primary" disabled={!!busy || !topId} onClick={() => printChart('topup')}>{busy === 'chart' ? 'Sending…' : 'Print top-up chart'}</button>
+              <button className="btn btn-primary" disabled={!!busy || !topId} onClick={() => printChart('topup')}>{busy === 'chart' ? 'Sending…' : 'Print top-up chart'}</button>
               {sent && <div className="ok-text small">Sent "{sent.job.name}" — {sent.pages} page{sent.pages > 1 ? 's' : ''}.</div>}
             </>) : <div className="muted">No profiles made here yet — make one under New profile first.</div>}
           </section>
           {topId && (<>
-            <section className="tool-box">
+            <section className="tool-box panel">
               <div className="box-title">Read it with the Nix</div>
               <Measure key={draftKey} kind="topup" n={100} text={text} setText={setText} nixInfo={nixInfo} onNix={loadNix} />
             </section>
-            <section className="tool-box">
+            <section className="tool-box panel">
               <div className="row">
                 <button className="btn" disabled={!!busy || !text.trim()} onClick={check}>{busy === 'check' ? 'Checking…' : 'Check readings'}</button>
-                <button className="btn primary" disabled={!!busy || !text.trim() || !owner} onClick={topBuild}>{busy === 'build' ? 'Rebuilding…' : 'Add & rebuild profile'}</button>
+                <button className="btn btn-primary" disabled={!!busy || !text.trim() || !owner} onClick={topBuild}>{busy === 'build' ? 'Rebuilding…' : 'Add & rebuild profile'}</button>
               </div>
               <CheckResult r={checkRes} />
               {built?.added && (
@@ -290,7 +290,7 @@ export default function ProfileMaker({ caps, catalog, owner, paperId, onClose })
           </>)}
         </div>)}
         {msg && <div className="studio-msg" style={{ marginTop: 8 }}>{msg}</div>}
-        <div className="modal-foot"><span className="muted small">Readings are kept with each profile for top-ups.</span><button className="btn primary" onClick={onClose}>Done</button></div>
+        <div className="modal-foot"><span className="muted small">Readings are kept with each profile for top-ups.</span><button className="btn btn-primary" onClick={onClose}>Done</button></div>
       </div>
     </div>
   );

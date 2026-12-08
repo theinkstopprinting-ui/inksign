@@ -1229,12 +1229,12 @@ export default function Design({ devices, jobs = [], active, onJobsSent, incomin
   return (
     <div className="dz" onDragOver={(e) => e.preventDefault()}>
       {/* menu bar */}
-      <div className="dz-menubar">
+      <div className="dz-menubar chrome">
         {Object.entries(menus).map(([name, items]) => (
           <div key={name} className="dz-menu">
             <button className={`dz-menu-btn ${menu === name ? 'on' : ''}`} onClick={() => setMenu(menu === name ? null : name)} onPointerEnter={() => menu && setMenu(name)}>{name}</button>
             {menu === name && (
-              <div className="dz-menu-list">
+              <div className="dz-menu-list menu">
                 {items.map((it, i) => (it ? (
                   <button key={i} disabled={!!it[3]} title={it[4] || ''} onClick={() => { setMenu(null); it[1](); }}>
                     <span>{it[0]}</span><small>{it[2] || ''}</small>
@@ -1248,7 +1248,7 @@ export default function Design({ devices, jobs = [], active, onJobsSent, incomin
       </div>
 
       {/* main toolbar */}
-      <div className="dz-main">
+      <div className="dz-main chrome">
         <TB ic="new" tip="New design (Ctrl+N)" act={newDoc} />
         <TB ic="open" tip="Open a saved design (Ctrl+O)" act={open} />
         <TB ic="save" tip="Save (Ctrl+S)" act={save} />
@@ -1285,7 +1285,7 @@ export default function Design({ devices, jobs = [], active, onJobsSent, incomin
       </div>
 
       {/* property bar */}
-      <div className="dz-propbar">
+      <div className="dz-propbar chrome">
         {sb ? (
           <>
             <span className="dz-pb-label">{selObjs.length === 1 ? (selObjs[0].name || selObjs[0].type) : `${selObjs.length} selected`}</span>
@@ -1331,7 +1331,7 @@ export default function Design({ devices, jobs = [], active, onJobsSent, incomin
       </div>
 
       {/* toolbox: two columns, like VinylMaster's */}
-      <div className="dz-tools">
+      <div className="dz-tools chrome">
         {TOOLS.map(([id, ic, tip]) => (
           <button key={id} className={`dz-tool ${tool === id ? 'on' : ''}`} title={tip} onClick={() => setTool(id)}><Icon name={ic} size={19} /></button>
         ))}
@@ -1348,7 +1348,7 @@ export default function Design({ devices, jobs = [], active, onJobsSent, incomin
       </div>
 
       {/* design tabs */}
-      <div className="dz-doctabs">
+      <div className="dz-doctabs chrome">
         {tabs.map((t) => {
           const cur = t.id === tabId;
           const d = cur ? doc : parked.current.get(t.id)?.doc;
@@ -1375,7 +1375,7 @@ export default function Design({ devices, jobs = [], active, onJobsSent, incomin
           <div className="dz-recover">
             <b>InkSign closed with {recovery.tabs.length} unsaved design{recovery.tabs.length > 1 ? 's' : ''}</b>
             <span className="muted small">{recovery.tabs.map((t) => t.doc.name).join(', ')} · last kept {new Date(recovery.at).toLocaleString()}</span>
-            <div className="row"><button className="btn primary" onClick={restore}>Restore</button><button className="btn" onClick={discardRecovery}>Discard</button></div>
+            <div className="row"><button className="btn btn-primary" onClick={restore}>Restore</button><button className="btn" onClick={discardRecovery}>Discard</button></div>
           </div>
         )}
         {welcome && !doc.objects.length && !busy && (
@@ -1390,7 +1390,7 @@ export default function Design({ devices, jobs = [], active, onJobsSent, incomin
             <div className="row">
               <label className="dz-pb">W<input type="number" step={0.125} value={newSize.w} onChange={(e) => setNewSize((s) => ({ ...s, w: parseFloat(e.target.value) || 0 }))} /><em>in</em></label>
               <label className="dz-pb">H<input type="number" step={0.125} value={newSize.h} onChange={(e) => setNewSize((s) => ({ ...s, h: parseFloat(e.target.value) || 0 }))} /><em>in</em></label>
-              <button className="btn primary" disabled={!(newSize.w > 0.2 && newSize.h > 0.2)} onClick={() => {
+              <button className="btn btn-primary" disabled={!(newSize.w > 0.2 && newSize.h > 0.2)} onClick={() => {
                 live({ ...docRef.current, page: { ...docRef.current.page, w: newSize.w * MM, h: newSize.h * MM } });
                 setWelcome(false); setTimeout(() => canvas.current?.fit(), 30);
               }}>Start</button>
@@ -1404,7 +1404,7 @@ export default function Design({ devices, jobs = [], active, onJobsSent, incomin
       </div>
 
       {/* right panels */}
-      <div className="dz-right">
+      <div className="dz-right chrome">
         <div className="seg dz-tabs">
           <button className={tab === 'props' ? 'on' : ''} onClick={() => setTab('props')}>Properties</button>
           <button className={tab === 'fill' ? 'on' : ''} onClick={() => setTab('fill')}>Fill</button>
@@ -1427,7 +1427,7 @@ export default function Design({ devices, jobs = [], active, onJobsSent, incomin
       </div>
 
       {/* color palette down the right edge: left-click fills, right-click outlines */}
-      <div className="dz-palette" onContextMenu={(e) => e.preventDefault()}>
+      <div className="dz-palette chrome" onContextMenu={(e) => e.preventDefault()}>
         <button className="dz-sw dz-sw-none" title="No fill (right-click: no outline)" onClick={() => setFillColor(null)} onContextMenu={(e) => { e.preventDefault(); setStrokeColor(null); }}>⌀</button>
         <button className="dz-sw dz-sw-cut" title="CutContour — make this a cut line" onClick={makeCut}>✂</button>
         <select className="dz-pal-pick" value={palette} title="Color library: sign colors or a vinyl line" onChange={(e) => { setPalette(e.target.value); saveJson('inksign.dz.palette', e.target.value); }}>
@@ -1444,7 +1444,7 @@ export default function Design({ devices, jobs = [], active, onJobsSent, incomin
       </div>
 
       {/* view switches */}
-      <div className="dz-bottom">
+      <div className="dz-bottom chrome">
         <div className="dz-pages" title="Pages in this design">
           <button className="dz-tb" disabled={PG.pageIndex(doc) === 0} onClick={() => goPage(PG.pageIndex(doc) - 1)}>◀</button>
           <span>Page {PG.pageIndex(doc) + 1} of {PG.pageCount(doc)}</span>
@@ -1475,7 +1475,7 @@ export default function Design({ devices, jobs = [], active, onJobsSent, incomin
         </div>
       </div>
 
-      <div className="dz-status">
+      <div className="dz-status chrome">
         <span><em>Cursor</em>{cursor ? `${len(cursor.x)}, ${len(cursor.y)}` : '—'}</span>
         {sb && <span><em>Selection</em>{len(sb.w)} × {len(sb.h)}</span>}
         <span><em>Page</em>{len(doc.page.w)} × {len(doc.page.h)}</span>
@@ -1521,7 +1521,7 @@ export default function Design({ devices, jobs = [], active, onJobsSent, incomin
       {dialog?.kind === 'gang' && <GangDialog tabs={allTabs()} onClose={() => setDialog(null)} onMake={(o) => { try { makeGang(o); setDialog(null); } catch (e) { flash(e.message); } }} />}
       {dialog?.kind === 'library' && <LibraryDialog onOpen={openFromLibrary} onClose={() => setDialog(null)} />}
       {dialog?.kind === 'fonts' && (
-        <Modal title={`Fonts missing in ${dialog.file}`} onClose={() => setDialog(dialog.pages ? { kind: 'pdfpages', ...dialog.pages } : null)} foot={<button className="btn primary" onClick={() => setDialog(dialog.pages ? { kind: 'pdfpages', ...dialog.pages } : null)}>OK</button>}>
+        <Modal title={`Fonts missing in ${dialog.file}`} onClose={() => setDialog(dialog.pages ? { kind: 'pdfpages', ...dialog.pages } : null)} foot={<button className="btn btn-primary" onClick={() => setDialog(dialog.pages ? { kind: 'pdfpages', ...dialog.pages } : null)}>OK</button>}>
           <p className="muted">These fonts aren't inside the file and aren't installed here, so that text came in using a stand-in font. Check the lettering before it's printed or cut. Install the font and open the file again, ask the customer for the file with text converted to outlines, or retype it with the closest font.</p>
           <table className="table">
             <thead><tr><th>Font in the file</th><th>Closest on this PC</th></tr></thead>
@@ -1673,7 +1673,7 @@ function LibraryDialog({ onOpen, onClose }) {
           {list && !shown.length && <p className="muted">{list.length ? 'Nothing matches.' : 'No designs saved here yet.'}</p>}
           <div className="lib-grid">
             {shown.slice(0, 300).map((x) => (
-              <button key={x.file} className="lib-card" onClick={() => onOpen(x.file)} title={x.file}>
+              <button key={x.file} className="lib-card panel" onClick={() => onOpen(x.file)} title={x.file}>
                 <span className="lib-pic">{x.thumb ? <img alt="" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(x.thumb)}`} /> : null}</span>
                 <b>{x.name}</b>
                 <span className="muted small">{[x.order && `Order ${x.order}`, x.w && x.h && `${(x.w / MM).toFixed(1)}″ × ${(x.h / MM).toFixed(1)}″`, new Date(x.mtime).toLocaleDateString(), x.savedBy].filter(Boolean).join(' · ')}</span>
@@ -1695,7 +1695,7 @@ function GangDialog({ tabs, onClose, onMake }) {
   const chosen = tabs.filter((t) => picks[t.id]?.on);
   return (
     <Modal title="Gang up designs on one sheet" onClose={onClose} foot={<div className="row"><button className="btn" onClick={onClose}>Cancel</button>
-      <button className="btn primary" disabled={chosen.length < 1} onClick={() => { saveJson('inksign.dz.gangWidth', widthIn); onMake({ picks: chosen.map((t) => ({ id: t.id, copies: Math.max(1, Math.round(picks[t.id].copies) || 1) })), widthMm: widthIn * MM, gapMm: gapIn * MM }); }}>Make the gang sheet</button></div>}>
+      <button className="btn btn-primary" disabled={chosen.length < 1} onClick={() => { saveJson('inksign.dz.gangWidth', widthIn); onMake({ picks: chosen.map((t) => ({ id: t.id, copies: Math.max(1, Math.round(picks[t.id].copies) || 1) })), widthMm: widthIn * MM, gapMm: gapIn * MM }); }}>Make the gang sheet</button></div>}>
       <p className="muted small">The open designs you tick are nested on one new sheet — print it on the HP or cut it in one go. Each design keeps its order: when the sheet is done, every order is marked and pays its share of the material, by area.</p>
       <div className="gang-list">
         {tabs.map((t) => (
@@ -1754,7 +1754,7 @@ function NameListDialog({ objs, onClose, onDone }) {
     } catch (e) { setErr(e.message); } finally { setBusy(false); }
   };
   return (
-    <Modal title="Name list / variable data" onClose={onClose} foot={<><span className="error">{err}</span><div className="row"><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy} onClick={go}>{busy ? 'Making…' : `Make ${list.rows.length || ''}`}</button></div></>}>
+    <Modal title="Name list / variable data" onClose={onClose} foot={<><span className="error">{err}</span><div className="row"><button className="btn" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={busy} onClick={go}>{busy ? 'Making…' : `Make ${list.rows.length || ''}`}</button></div></>}>
       <p className="muted small">{fields.length ? `The selected text uses ${fields.map((f) => `{${f}}`).join(', ')}. Paste a spreadsheet or CSV with those column names in the first row.` : 'Paste one name per line — each replaces the selected text. Or put {Name}, {Number}… in the text and paste a spreadsheet / CSV with those column names in the first row.'}</p>
       <textarea className="dz-names" rows={8} value={raw} placeholder={fields.length ? `${fields.join(',')}\n…` : 'SMITH\nJONES\nGARCIA'} onChange={(e) => setRaw(e.target.value)} />
       <p className="muted small">{list.rows.length} row{list.rows.length === 1 ? '' : 's'}{list.headers.length > 1 ? ` · columns: ${list.headers.join(', ')}` : ''}{list.rows[0] ? ` · first: ${texts[0] ? fillText(texts[0].text, list.rows[0], list.headers) : ''}` : ''}</p>
@@ -1797,7 +1797,7 @@ function SerialDialog({ obj, onClose, onDone }) {
     <label className="dz-field"><span>{label}</span><div className="input-unit"><input type="number" step={step} value={k.startsWith('gap') ? +(v[k] / MM).toFixed(3) : v[k]} onChange={(e) => set(k, k.startsWith('gap') ? (parseFloat(e.target.value) || 0) * MM : parseFloat(e.target.value) || 0)} />{unit && <em>{unit}</em>}</div></label>
   );
   return (
-    <Modal title="Auto serialize" onClose={onClose} foot={<><span className="error">{err}</span><div className="row"><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy} onClick={go}>{busy ? 'Making…' : 'Make copies'}</button></div></>}>
+    <Modal title="Auto serialize" onClose={onClose} foot={<><span className="error">{err}</span><div className="row"><button className="btn" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={busy} onClick={go}>{busy ? 'Making…' : 'Make copies'}</button></div></>}>
       <p className="muted">Each # is a digit of the number (### = 001, 002 …). Copies are laid out in rows.</p>
       <div className="dz-form">
         <label className="dz-field"><span>Text</span><input type="text" value={v.template} onChange={(e) => set('template', e.target.value)} /></label>

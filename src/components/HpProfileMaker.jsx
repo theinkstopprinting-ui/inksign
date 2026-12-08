@@ -78,7 +78,7 @@ export default function HpProfileMaker({ devices, owner = true, deviceId: startD
 
   return (
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal pm-modal">
+      <div className="modal dialog pm-modal">
         <div className="modal-head"><h2>Profile maker — HP Latex</h2><button className="btn ghost" onClick={onClose}>✕</button></div>
         <p className="muted small">Same system as InkRIP's and the Xerox's: print a chart, read it with the Nix, InkSign builds the ICC profile. One profile per media and print mode — InkSign then uses it automatically for that media and mode. Run the printer's own color calibration for the media first (front panel › Color calibration).</p>
         <div className="seg" style={{ margin: '8px 0 12px' }}>
@@ -88,7 +88,7 @@ export default function HpProfileMaker({ devices, owner = true, deviceId: startD
         {tab === 'nix' && <NixSetup info={nixInfo} onChange={loadNix} />}
 
         {tab === 'new' && (<div className="pm-steps">
-          <section className="tool-box">
+          <section className="tool-box panel">
             <div className="box-title"><span className="pm-step">1</span> Print the chart</div>
             {!hps.length && <div className="warn-text">Add the HP Latex under Devices first.</div>}
             <div className="mini-row">
@@ -109,21 +109,21 @@ export default function HpProfileMaker({ devices, owner = true, deviceId: startD
             </div>
             {loaded?.media && <div className="help">Loaded now: {loaded.media.mediaType} ({(loaded.media.widthMm / 25.4).toFixed(2)}″).{loaded.alerts?.some((a) => a.current && a.severity === 'Error') ? ` ⚠ The printer reports: ${loaded.alerts.filter((a) => a.current && a.severity === 'Error').map((a) => a.text).join('; ')} — fix that first or the chart will be off.` : ` Printer: ${loaded.statusText || 'ready'}.`}</div>}
             <div className="row">
-              <button className="btn primary" disabled={!!busy || !dev || !mediaId} onClick={() => printChart('main')}>{busy === 'chart' ? 'Sending…' : 'Print the chart'}</button>
+              <button className="btn btn-primary" disabled={!!busy || !dev || !mediaId} onClick={() => printChart('main')}>{busy === 'chart' ? 'Sending…' : 'Print the chart'}</button>
               <span className="help">Prints with color management off, in this media preset and print mode, about 24″ wide. Let it cure and cool (10 minutes) before reading.</span>
             </div>
             {sent && <div className="ok-text small">Sent "{sent.job.name}" — {sent.patches} patches ({sent.code}).</div>}
           </section>
-          <section className="tool-box">
+          <section className="tool-box panel">
             <div className="box-title"><span className="pm-step">2</span> Read it with the Nix</div>
             <Measure key={draftKey} kind="main" n={count} text={text} setText={setText} nixInfo={nixInfo} onNix={loadNix} getPatches={getPatches} />
           </section>
-          <section className="tool-box">
+          <section className="tool-box panel">
             <div className="box-title"><span className="pm-step">3</span> Check the readings</div>
             <button className="btn" disabled={!!busy || !text.trim()} onClick={check}>{busy === 'check' ? 'Checking…' : 'Check readings'}</button>
             <CheckResult r={checkRes} />
           </section>
-          <section className="tool-box">
+          <section className="tool-box panel">
             <div className="box-title"><span className="pm-step">4</span> Build the profile</div>
             <label className="mini-field"><span>Profile name</span><input type="text" value={name} onChange={(e) => setName(e.target.value)} /></label>
             <div className="mini-row">
@@ -133,7 +133,7 @@ export default function HpProfileMaker({ devices, owner = true, deviceId: startD
               </label>
             </div>
             <label className="check"><input type="checkbox" checked={assign} onChange={(e) => setAssign(e.target.checked)} /> Use it automatically for this media and print mode</label>
-            <button className="btn primary" disabled={!!busy || !text.trim() || !owner || !dev} onClick={build}>{busy === 'build' ? 'Building (about 5 s)…' : 'Build profile'}</button>
+            <button className="btn btn-primary" disabled={!!busy || !text.trim() || !owner || !dev} onClick={build}>{busy === 'build' ? 'Building (about 5 s)…' : 'Build profile'}</button>
             {!owner && <div className="help">Only an owner can build profiles.</div>}
             {built && !built.added && (
               <div className="pm-result">
@@ -148,26 +148,26 @@ export default function HpProfileMaker({ devices, owner = true, deviceId: startD
         </div>)}
 
         {tab === 'topup' && (<div className="pm-steps">
-          <section className="tool-box">
+          <section className="tool-box panel">
             <div className="box-title">Top-up: 100 hard colors (blues, teals, greens, purples, oranges, darks)</div>
             {topups.length ? (<>
               <label className="mini-field"><span>Profile</span>
                 <select value={topId} onChange={(e) => setTopId(e.target.value)}>{topups.map((t) => <option key={t.id} value={t.id}>{t.name}{t.toppedUp ? ' (topped up)' : ''}</option>)}</select>
               </label>
               {top && <div className="help">Readings so far: {Object.entries(top.counts).map(([k, v]) => `${k}: ${v}`).join(' · ')}. Prints on {top.mediaName}, {top.modeLabel}.</div>}
-              <button className="btn primary" disabled={!!busy || !topId} onClick={() => printChart('topup')}>{busy === 'chart' ? 'Sending…' : 'Print top-up chart'}</button>
+              <button className="btn btn-primary" disabled={!!busy || !topId} onClick={() => printChart('topup')}>{busy === 'chart' ? 'Sending…' : 'Print top-up chart'}</button>
               {sent && <div className="ok-text small">Sent "{sent.job.name}".</div>}
             </>) : <div className="muted">No HP profiles made here yet — make one under New profile first.</div>}
           </section>
           {topId && (<>
-            <section className="tool-box">
+            <section className="tool-box panel">
               <div className="box-title">Read it with the Nix</div>
               <Measure key={draftKey} kind="topup" n={100} text={text} setText={setText} nixInfo={nixInfo} onNix={loadNix} getPatches={getPatches} />
             </section>
-            <section className="tool-box">
+            <section className="tool-box panel">
               <div className="row">
                 <button className="btn" disabled={!!busy || !text.trim()} onClick={check}>{busy === 'check' ? 'Checking…' : 'Check readings'}</button>
-                <button className="btn primary" disabled={!!busy || !text.trim() || !owner} onClick={topBuild}>{busy === 'build' ? 'Rebuilding…' : 'Add & rebuild profile'}</button>
+                <button className="btn btn-primary" disabled={!!busy || !text.trim() || !owner} onClick={topBuild}>{busy === 'build' ? 'Rebuilding…' : 'Add & rebuild profile'}</button>
               </div>
               <CheckResult r={checkRes} />
               {built?.added && (
@@ -180,7 +180,7 @@ export default function HpProfileMaker({ devices, owner = true, deviceId: startD
           </>)}
         </div>)}
         {msg && <div className="studio-msg" style={{ marginTop: 8 }}>{msg}</div>}
-        <div className="modal-foot"><span className="muted small">Readings are kept with each profile for top-ups. Match colors with these profiles on the Color page.</span><button className="btn primary" onClick={onClose}>Done</button></div>
+        <div className="modal-foot"><span className="muted small">Readings are kept with each profile for top-ups. Match colors with these profiles on the Color page.</span><button className="btn btn-primary" onClick={onClose}>Done</button></div>
       </div>
     </div>
   );

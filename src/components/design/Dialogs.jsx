@@ -17,7 +17,7 @@ export function Modal({ title, onClose, children, foot, wide }) {
   }, [onClose]);
   return (
     <div className="modal-back" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className={`modal ${wide ? 'modal-wide' : ''}`}>
+      <div className={`modal dialog ${wide ? 'modal-wide' : ''}`}>
         <div className="modal-head"><h2>{title}</h2><button className="btn ghost small" onClick={onClose}>✕</button></div>
         <div className="dz-modal-body">{children}</div>
         {foot && <div className="modal-foot">{foot}</div>}
@@ -43,7 +43,7 @@ export function ParamDialog({ id, title, intro, fields, okLabel = 'Apply', onOk,
     try { await onOk(v); remember(id, v); onClose(); } catch (e) { setErr(e.message || String(e)); }
   };
   return (
-    <Modal title={title} onClose={onClose} foot={<><span className="error">{err}</span><div className="row"><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" onClick={go}>{okLabel}</button></div></>}>
+    <Modal title={title} onClose={onClose} foot={<><span className="error">{err}</span><div className="row"><button className="btn" onClick={onClose}>Cancel</button><button className="btn btn-primary" onClick={go}>{okLabel}</button></div></>}>
       {intro && <p className="muted">{intro}</p>}
       <div className="dz-form">
         {fields.filter((f) => !f.show || f.show(v)).map((f) => (
@@ -101,7 +101,7 @@ export function PrintDialog({ devices, doc, scene, onClose, onSent, defaultName 
     } catch (e) { setErr(e.message); } finally { setBusy(false); }
   };
   return (
-    <Modal title="RIP and Print" onClose={onClose} foot={<><span className="error">{err}</span><div className="row"><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={!dev || busy} onClick={go}>{busy ? 'Sending…' : 'Print'}</button></div></>}>
+    <Modal title="RIP and Print" onClose={onClose} foot={<><span className="error">{err}</span><div className="row"><button className="btn" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={!dev || busy} onClick={go}>{busy ? 'Sending…' : 'Print'}</button></div></>}>
       {!printers.length && <p className="warn-text">No printers set up yet — add one under Devices.</p>}
       <div className="dz-form">
         <label className="dz-field"><span>Job name</span><input type="text" value={name} onChange={(e) => setName(e.target.value)} /></label>

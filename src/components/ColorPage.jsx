@@ -108,7 +108,7 @@ export default function ColorPage({ devices }) {
       {hpProf && <HpProfileMaker devices={devices} deviceId={hpProf.deviceId} onClose={async () => { setHpProf(null); setProfiles(await api.color.profiles()); }} />}
       <header className="page-head">
         <div><h1>Color</h1><p className="muted">ICC profiles for your printers, soft proofs, and matching brand colors to vinyl and CMYK.</p></div>
-        <button className="btn primary" onClick={addProfile}>+ Add ICC profile…</button>
+        <button className="btn btn-primary" onClick={addProfile}>+ Add ICC profile…</button>
       </header>
       {msg && <div className="studio-msg" style={{ marginBottom: 12 }}>{msg}</div>}
 
@@ -151,7 +151,7 @@ export default function ColorPage({ devices }) {
         <h2 className="card-title">Make printer profiles (Nix Mini)</h2>
         <p className="muted small">The same system as InkRIP: print a chart, read it with the Nix, InkSign builds the ICC profile.</p>
         <div className="row">
-          <button className="btn primary" disabled={!printers.some((d) => d.driver === 'hp-latex')} onClick={() => setHpProf({})}>HP Latex profile maker…</button>
+          <button className="btn btn-primary" disabled={!printers.some((d) => d.driver === 'hp-latex')} onClick={() => setHpProf({})}>HP Latex profile maker…</button>
           <span className="muted small">For the Xerox: Xerox Server › Paper catalog › Profile maker.</span>
         </div>
       </section>

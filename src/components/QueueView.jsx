@@ -77,20 +77,20 @@ function NowCard({ job, device, onErr }) {
 
 function WaitCard({ job, index, count, device, targets, paused, onErr }) {
   return (
-    <div className={`q-card ${job.status === 'held' ? 'held' : ''}`}>
+    <div className={`q-card panel ${job.status === 'held' ? 'held' : ''}`}>
       <div className="q-pos">{index + 1}</div>
       <Thumb job={job} kind={device?.kind} />
       <div className="q-card-main">
         <div className="q-name" title={job.name}>{job.name}</div>
         <div className="q-meta">{[sizeText(job.info), job.info?.setup].filter(Boolean).join(' · ') || ' '}</div>
         <div className="q-sub">
-          <span className={`pill pill-job-${job.status}`}>{LABEL[job.status]}</span>
+          <span className={`badge pill pill-job-${job.status}`}>{LABEL[job.status]}</span>
           <span className="muted">{job.status === 'held' ? job.message : paused ? 'Waiting — queue paused' : index === 0 ? 'Next up' : 'Waiting'}</span>
           <span className="muted">· {when(job.createdAt)}{job.user ? ` · ${job.user}` : ''}</span>
         </div>
       </div>
       <div className="q-card-side">
-        {job.status === 'held' && <button className="btn primary small" onClick={run(() => api.jobs.release(job.id), onErr)}>Release</button>}
+        {job.status === 'held' && <button className="btn btn-primary small" onClick={run(() => api.jobs.release(job.id), onErr)}>Release</button>}
         <div className="q-order">
           <button className="btn ghost small" title="Send first" disabled={index === 0} onClick={run(() => api.jobs.move(job.id, 'top'), onErr)}>⤒</button>
           <button className="btn ghost small" title="Move up" disabled={index === 0} onClick={run(() => api.jobs.move(job.id, 'up'), onErr)}>▲</button>
@@ -137,16 +137,16 @@ function RecutDialog({ job, onClose, onErr }) {
   const send = run(async () => { await api.jobs.recutPart(job.id, [...picked]); onClose(); }, onErr);
   return (
     <div className="modal-back" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="modal" style={{ width: 'min(860px, 94vw)' }}>
+      <div className="modal dialog" style={{ width: 'min(860px, 94vw)' }}>
         <div className="modal-head"><h2>Re-cut part of “{job.name}”</h2><button className="btn ghost small" onClick={onClose}>✕</button></div>
         <div className="dz-modal-body">
           <p className="muted small">Click the shapes to cut again, or drag a box round them. Same settings and start point as the first cut — load the vinyl where it was. {picked.size} of {paths.length} picked.</p>
-          <div className="recut-stage">
+          <div className="recut-stage canvas-paper">
             <svg ref={svg} viewBox={vb} preserveAspectRatio="xMidYMid meet"
               onPointerDown={(e) => { if (e.target.tagName !== 'path') { e.currentTarget.setPointerCapture(e.pointerId); const p = toMm(e); setBox({ a: p, b: p }); } }}
               onPointerMove={(e) => { if (box) setBox({ ...box, b: toMm(e) }); }} onPointerUp={up}>
-              {paths.map((p, i) => <path key={i} d={d(p)} fill="none" stroke={picked.has(i) ? '#ff7a1a' : '#9aa0aa'} strokeWidth={picked.has(i) ? sw * 2.4 : sw * 1.2} onClick={() => toggle(i)} style={{ cursor: 'pointer' }} />)}
-              {box && <rect x={Math.min(box.a.y, box.b.y)} y={Math.min(box.a.x, box.b.x)} width={Math.abs(box.a.y - box.b.y)} height={Math.abs(box.a.x - box.b.x)} fill="rgba(255,122,26,.08)" stroke="#ff7a1a" strokeWidth={sw} strokeDasharray={`${sw * 4} ${sw * 3}`} />}
+              {paths.map((p, i) => <path key={i} d={d(p)} fill="none" stroke={picked.has(i) ? 'hsl(var(--primary))' : '#9aa0aa'} strokeWidth={picked.has(i) ? sw * 2.4 : sw * 1.2} onClick={() => toggle(i)} style={{ cursor: 'pointer' }} />)}
+              {box && <rect x={Math.min(box.a.y, box.b.y)} y={Math.min(box.a.x, box.b.x)} width={Math.abs(box.a.y - box.b.y)} height={Math.abs(box.a.x - box.b.x)} fill="hsl(var(--primary) / .08)" stroke="hsl(var(--primary))" strokeWidth={sw} strokeDasharray={`${sw * 4} ${sw * 3}`} />}
             </svg>
           </div>
           <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
@@ -155,7 +155,7 @@ function RecutDialog({ job, onClose, onErr }) {
             <button className="btn small" onClick={() => setPicked(new Set())}>None</button>
           </div>
         </div>
-        <div className="modal-foot"><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={!picked.size} onClick={send}>Cut these {picked.size} again</button></div>
+        <div className="modal-foot"><button className="btn" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={!picked.size} onClick={send}>Cut these {picked.size} again</button></div>
       </div>
     </div>
   );
@@ -167,7 +167,7 @@ function DoneRow({ job, device, reload, onErr }) {
   return (
     <div className="q-done">
       <span className="q-mini">{url ? <img src={url} alt="" /> : <Icon name={device?.kind === 'cutter' ? 'cutter' : 'file'} size={14} />}</span>
-      <span className={`pill pill-job-${job.status}`}>{LABEL[job.status] || job.status}</span>
+      <span className={`badge pill pill-job-${job.status}`}>{LABEL[job.status] || job.status}</span>
       <span className="q-done-name" title={job.name}>{job.name}</span>
       <span className="q-done-msg" title={job.message}>{job.message}</span>
       <span className="muted nowrap">{when(job.finishedAt || job.updatedAt)}</span>
@@ -198,7 +198,7 @@ function Lane({ device, name, jobs, devices, status, live, reload, onErr, wide }
   const idle = !jobs.length && !paused && !wide && !(device?.kind === 'cutter' && String(device.config?.regCommands || '').trim());
 
   return (
-    <section className={`q-lane ${wide ? 'wide' : ''} ${idle ? 'idle' : ''}`}>
+    <section className={`q-lane panel ${wide ? 'wide' : ''} ${idle ? 'idle' : ''}`}>
       <header className="q-lane-head">
         <span className={`q-dot ${state}`} />
         <div className="q-lane-title">

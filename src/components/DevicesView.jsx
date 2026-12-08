@@ -7,9 +7,9 @@ import FlexiCapture from './FlexiCapture.jsx';
 const api = window.inksign;
 
 function StatusPill({ status }) {
-  if (!status) return <span className="pill pill-wait">Checking…</span>;
+  if (!status) return <span className="badge pill pill-wait">Checking…</span>;
   const label = { ok: 'Ready', warn: 'Check', error: 'Offline', setup: 'Needs setup' }[status.state] || status.state;
-  return <span className={`pill pill-${status.state}`} title={status.message}>{label}</span>;
+  return <span className={`badge pill pill-${status.state}`} title={status.message}>{label}</span>;
 }
 
 export default function DevicesView({ catalog, devices, reload, jobs, onJobsSent, owner = true }) {
@@ -40,7 +40,7 @@ export default function DevicesView({ catalog, devices, reload, jobs, onJobsSent
         <div className="row">
           <button className="btn" onClick={() => setLearning(true)}>Learn from Flexi…</button>
           <button className="btn" onClick={checkAll}>Refresh status</button>
-          {owner && <button className="btn primary" onClick={() => setEditing({})}>+ Add device</button>}
+          {owner && <button className="btn btn-primary" onClick={() => setEditing({})}>+ Add device</button>}
         </div>
       </header>
 
@@ -86,7 +86,7 @@ export default function DevicesView({ catalog, devices, reload, jobs, onJobsSent
         );
       })}
 
-      <details className="maint-wrap">
+      <details className="maint-wrap panel">
         <summary>Maintenance — blades, cleaning, printheads</summary>
         <MaintenancePanel owner={owner} />
       </details>
