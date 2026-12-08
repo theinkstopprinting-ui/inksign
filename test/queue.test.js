@@ -13,6 +13,8 @@ function fakeMachine() {
   });
 }
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+// the job pictures start Ghostscript in a worker; stop it so this file's process can exit
+test.after(() => { try { require('../electron/lib/ghostscript').shutdown(); } catch { /* not started */ } });
 // a square whose size tells the jobs apart in what the cutter received (HP-GL units: 40 per mm)
 const square = (mm) => [[{ x: 0, y: 0 }, { x: mm, y: 0 }, { x: mm, y: mm }, { x: 0, y: mm }, { x: 0, y: 0 }]];
 
