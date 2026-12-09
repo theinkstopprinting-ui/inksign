@@ -16,7 +16,7 @@ const KEY = 'inksign.printWindow';
 const load = () => { try { return JSON.parse(window.localStorage.getItem(KEY) || '{}'); } catch { return {}; } };
 const save = (v) => { try { window.localStorage.setItem(KEY, JSON.stringify(v)); } catch { /* not saved */ } };
 const fmt = (mm, d = 3) => String(+(mm / MM).toFixed(d));
-const ROLL_PRINTERS = ['hp-latex', 'flexi-hotfolder'];
+const ROLL_PRINTERS = ['hp-latex', 'flexi-hotfolder', 'epson'];
 
 function In({ label, mm, onChange, icon, disabled, step = 0.125, title }) {
   const [t, setT] = useState(fmt(mm));

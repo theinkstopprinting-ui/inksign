@@ -17,6 +17,11 @@ const list = [
     config: { model: 'hp-latex-335', rollWidthIn: 64 } },
   { id: 'hp-latex-115', name: 'HP Latex 115', maker: 'HP', kind: 'printer', driver: 'hp-latex',
     config: { model: 'hp-latex-115', rollWidthIn: 54 } },
+  // Epson SureColor through Epson's own Windows driver (InkSign does layout; Epson's driver does the dots)
+  { id: 'epson-sc-t2170', name: 'Epson SureColor SC-T2170', maker: 'Epson', kind: 'printer', driver: 'epson',
+    config: { model: 'epson-sc-t2170', rollWidthIn: 24 } },
+  { id: 'epson-sc-f570', name: 'Epson SureColor SC-F570 (sublimation)', maker: 'Epson', kind: 'printer', driver: 'epson',
+    config: { model: 'epson-sc-f570', rollWidthIn: 24 } },
   { id: 'hp-latex-335-flexi', name: 'HP Latex 335 (through Flexi)', maker: 'HP', kind: 'printer', driver: 'flexi-hotfolder',
     config: { mediaWidthIn: 64 } },
   { id: 'hp-latex-115-flexi', name: 'HP Latex 115 (through Flexi)', maker: 'HP', kind: 'printer', driver: 'flexi-hotfolder',
@@ -37,6 +42,7 @@ const shopDefaults = [
   { name: 'HP Latex 335', presetId: 'hp-latex-335', config: { host: '10.1.1.23' } },
   { name: 'HP Latex 115', presetId: 'hp-latex-115', config: { host: '10.1.1.21' } },
   { name: 'Xerox 7845', presetId: 'xerox-7845' },
+  { name: 'Epson SC-T2170', presetId: 'epson-sc-t2170' },
 ];
 
 function byId(id) { return list.find((p) => p.id === id); }

@@ -48,6 +48,11 @@ function registerIpc() {
   ipcMain.handle('catalog', () => drivers.catalog());
   ipcMain.handle('devices:list', () => store.getDevices());
   ipcMain.handle('devices:fieldOptions', (_e, driverId, key, cfg) => drivers.fieldOptions(driverId, key, cfg));
+  ipcMain.handle('devices:action', async (_e, driverId, actionId, cfg, deviceName) => {
+    const r = await drivers.action(driverId, actionId, cfg, { deviceName });
+    if (r && r.file) shell.showItemInFolder(r.file);
+    return r;
+  });
   // Device setup and calibration are owner-only when sign-in is on
   ipcMain.handle('devices:save', (_e, d) => { shop.requireOwner(); const r = store.saveDevice(d); shop.changed(); return r; });
   ipcMain.handle('devices:delete', (_e, id) => { shop.requireOwner(); store.deleteDevice(id); shop.changed(); });
@@ -476,7 +481,7 @@ function registerIpc() {
     else if (source.pdfBase64) src = Buffer.from(source.pdfBase64, 'base64');
     else if (source.filePath) src = fs.readFileSync(source.filePath);
     else throw new Error('Nothing to print');
-    const roll = ['hp-latex', 'flexi-hotfolder'].includes(d.driver);
+    const roll = ['hp-latex', 'flexi-hotfolder', 'epson'].includes(d.driver);
     let pdf = src;
     if (roll && layout) pdf = (await require('./lib/printLayout').buildLayoutPdf(src, { ...layout, name: job.name })).pdf;
     const file = path.join(designDir(), `${safeName(job.name)}-${Date.now()}.pdf`);
@@ -490,6 +495,7 @@ function registerIpc() {
       if (job.icc) options.icc = job.icc;
       if (job.intent != null && job.intent !== '') options.intent = Number(job.intent);
     }
+    if (d.driver === 'epson' && job.mediaWidthMm) options.rollWidthIn = job.mediaWidthMm / 25.4;
     const repeat = Math.max(1, Math.min(50, Math.round(Number(job.repeat) || 1)));
     const c = job.cost || null;
     const usage = c ? { kind: 'wide', media: job.media || '', rollWidthIn: (job.mediaWidthMm || 0) / 25.4, lengthFt: c.feet || 0, mediaSqFt: c.mediaSqFt || 0, printedSqFt: c.printedSqFt || 0, inkMl: c.inkMl || 0, mediaCost: c.mediaCost || 0, inkCost: c.inkCost || 0 } : null;

@@ -66,6 +66,13 @@ function init(userDataDir) {
     const st = readJson('settings.json', {});
     writeJson('settings.json', { ...st, konaAdded: true });
   }
+  // 1.18: the shop's Epson SC-T2170, added once to existing setups
+  if (!devices.some((d) => d.presetId === 'epson-sc-t2170') && !readJson('settings.json', {}).epsonT2170Added) {
+    devices.push(deviceFromPreset('epson-sc-t2170', 'Epson SC-T2170'));
+    migrated = true;
+    const st = readJson('settings.json', {});
+    writeJson('settings.json', { ...st, epsonT2170Added: true });
+  }
   for (const d of devices) {
     if (d.presetId === 'xerox-7845' && !d.config?.model) { d.config = { ...d.config, model: 'xerox-7845' }; migrated = true; }
   }

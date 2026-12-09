@@ -37,6 +37,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Print through a Windows driver to a file (the Epson path)
+        run: node scripts/ci-windows-print.js
       - name: Build the installer (and check it)
         run: npm run dist:win
         env:

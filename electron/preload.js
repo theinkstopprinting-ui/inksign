@@ -39,6 +39,7 @@ contextBridge.exposeInMainWorld('inksign', {
     remove: (id) => ipcRenderer.invoke('devices:delete', id),
     status: (id) => ipcRenderer.invoke('devices:status', id),
     fieldOptions: (driverId, key, cfg) => ipcRenderer.invoke('devices:fieldOptions', driverId, key, cfg),
+    action: (driverId, actionId, cfg, deviceName) => ipcRenderer.invoke('devices:action', driverId, actionId, cfg, deviceName),
   },
   fonts: {
     list: () => ipcRenderer.invoke('fonts:list'),

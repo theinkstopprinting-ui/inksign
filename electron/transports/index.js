@@ -319,5 +319,5 @@ async function queryViaConnection(cfg, data, timeoutMs = 2500) {
 
 module.exports = {
   IS_WIN, clearPrinterQueue, sendToPrinterQueue, sendToSerial, sendToTcp, tcpReachable, listPrinters, listComPorts,
-  dropInHotFolder, waitForPickup, sendViaConnection, queryViaConnection,
+  dropInHotFolder, waitForPickup, sendViaConnection, queryViaConnection, ensureScript, powershell, powershellCommand,
 };

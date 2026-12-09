@@ -44,7 +44,7 @@ function Field({ field, value, onChange, printers, comPorts, refreshLists, dynOp
       input = (
         <div className="row">
           <select id={id} value={value ?? ''} onChange={(e) => onChange(e.target.value)}>
-            <option value="">— choose the cutter's Windows printer —</option>
+            <option value="">{field.placeholder || "— choose the cutter's Windows printer —"}</option>
             {value && !printers.some((p) => p.name === value) && <option value={value}>{value} (not found)</option>}
             {printers.map((p) => <option key={p.name} value={p.name}>{p.name}{p.port ? `  [${p.port}]` : ''}</option>)}
           </select>
@@ -92,6 +92,8 @@ export default function DeviceEditor({ catalog, device, onClose, onSaved }) {
   const [comPorts, setComPorts] = useState([]);
   const [error, setError] = useState('');
   const [dynOptions, setDynOptions] = useState({});
+  const [actionBusy, setActionBusy] = useState('');
+  const [actionMsg, setActionMsg] = useState('');
 
   const preset = catalog.presets.find((p) => p.id === presetId);
   const driver = useMemo(() => preset && catalog.drivers.find((d) => d.id === preset.driver), [preset, catalog]);
@@ -128,6 +130,17 @@ export default function DeviceEditor({ catalog, device, onClose, onSaved }) {
       await window.inksign.devices.save({ id: device?.id, presetId, name: name.trim(), config: cfg });
       onSaved();
     } catch (e) { setError(e.message); }
+  };
+
+  // Driver buttons (Epson: find the IP, open Epson's settings, save what the driver sends)
+  const runAction = async (a) => {
+    setActionBusy(a.id); setActionMsg(''); setError('');
+    try {
+      const r = await api.devices.action(driver.id, a.id, cfg, name);
+      if (r?.patch) setCfg((c) => ({ ...c, ...r.patch }));
+      setActionMsg(r?.message || 'Done');
+    } catch (e) { setError(e.message); }
+    setActionBusy('');
   };
 
   const remove = async () => {
@@ -177,6 +190,18 @@ export default function DeviceEditor({ catalog, device, onClose, onSaved }) {
                 </div>
               </React.Fragment>
             ))}
+            {driver.actions?.length > 0 && (
+              <div className="field" style={{ gridColumn: '1 / -1' }}>
+                <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+                  {driver.actions.map((a) => (
+                    <button key={a.id} type="button" className="btn" title={a.help} disabled={!!actionBusy} onClick={() => runAction(a)}>
+                      {actionBusy === a.id ? 'Working…' : a.label}
+                    </button>
+                  ))}
+                </div>
+                {actionMsg && <div className="help">{actionMsg}</div>}
+              </div>
+            )}
           </div>
         )}
 
