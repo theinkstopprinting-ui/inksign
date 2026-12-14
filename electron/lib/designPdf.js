@@ -28,9 +28,24 @@ function resources(doc, page) {
 }
 
 /**
+ * Where a placed PDF page goes: from the embedded page's own space (points, 0..w × 0..h, y up, before
+ * its /Rotate) to this page (points, y up). m maps the picture's unit square (u, v, y down) to page mm.
+ * The page is shown turned by its /Rotate (clockwise), the same way the preview picture was drawn.
+ */
+function placedPdfMatrix(m, form, H) {
+  const [a, b, c, d, e, f] = m;
+  const { w, h, rot } = form;
+  const uv = (s, t) => (rot === 90 ? [t / h, s / w] : rot === 180 ? [1 - s / w, t / h] : rot === 270 ? [1 - t / h, 1 - s / w] : [s / w, 1 - t / h]);
+  const at = (s, t) => { const [u, v] = uv(s, t); return [(a * u + c * v + e) * PT, H - (b * u + d * v + f) * PT]; };
+  const p0 = at(0, 0), ps = at(1, 0), pt = at(0, 1);
+  return [ps[0] - p0[0], ps[1] - p0[1], pt[0] - p0[0], pt[1] - p0[1], p0[0], p0[1]];
+}
+
+/**
  * scene = { w, h (mm), name, items: [
  *   { kind:'path', paths:[[{x,y}]], fill:'#rrggbb'|null, fillRule:'evenodd'|'nonzero', stroke:'#rrggbb'|null, strokeMm, opacity, cut }
  *   { kind:'image', dataUrl, m:[a,b,c,d,e,f] }   // unit square (0..1, y down) -> page mm
+ *   { kind:'pdf', base64, page (1-based), m }      // a placed PDF page, written as the original vectors
  * ], marks: { margin, size, thickness } | null }
  * opts.cut: 'spot' (CutContour, default) | 'omit' | 'only' (cut lines alone, e.g. a cut proof)
  */
@@ -74,6 +89,7 @@ async function buildDesignPdf(scene, { cut = 'spot', title } = {}) {
   };
 
   const imgCache = new Map();
+  const pdfDocs = new Map(), pdfForms = new Map();
   let imN = 0;
   let cutCount = 0;
   for (const it of scene.items || []) {
@@ -104,6 +120,30 @@ async function buildDesignPdf(scene, { cut = 'spot', title } = {}) {
       ops.push(op('q'));
       if (it.opacity != null && it.opacity < 1) ops.push(op('gs', [PDFName.of(alphaState(it.opacity))]));
       ops.push(op('cm', [n(A), n(B), n(C), n(D), n(E), n(F)]), op('Do', [PDFName.of(name)]), op('Q'));
+      continue;
+    }
+    if (it.kind === 'pdf') {
+      // A placed PDF goes in as the original page (a form XObject): its vectors, text, patterns,
+      // transparency and spot colours stay exactly as the file, instead of being redrawn as shapes
+      if (cut === 'only') continue;
+      const fkey = `${it.base64.length}:${it.base64.slice(0, 64)}:${it.base64.slice(-64)}:${it.page || 1}`;
+      let form = pdfForms.get(fkey);
+      if (!form) {
+        const dkey = fkey.replace(/:\d+$/, '');
+        let src = pdfDocs.get(dkey);
+        if (!src) { src = await PDFDocument.load(Buffer.from(it.base64, 'base64'), { ignoreEncryption: true }); pdfDocs.set(dkey, src); }
+        const pg = src.getPage(Math.min(Math.max(1, it.page || 1), src.getPageCount()) - 1);
+        const cb = pg.getCropBox();
+        const emb = await doc.embedPage(pg, { left: cb.x, bottom: cb.y, right: cb.x + cb.width, top: cb.y + cb.height });
+        const name = `Fm${imN++}`;
+        res('XObject').set(PDFName.of(name), emb.ref);
+        form = { name, w: cb.width, h: cb.height, rot: ((pg.getRotation().angle % 360) + 360) % 360 };
+        pdfForms.set(fkey, form);
+      }
+      const cm = placedPdfMatrix(it.m, form, H);
+      ops.push(op('q'));
+      if (it.opacity != null && it.opacity < 1) ops.push(op('gs', [PDFName.of(alphaState(it.opacity))]));
+      ops.push(op('cm', cm.map(n)), op('Do', [PDFName.of(form.name)]), op('Q'));
       continue;
     }
     if (it.kind !== 'path' || !it.paths || !it.paths.length) continue;
@@ -147,4 +187,4 @@ async function buildDesignPdf(scene, { cut = 'spot', title } = {}) {
   return { pdf: Buffer.from(await doc.save({ useObjectStreams: false })), cutCount };
 }
 
-module.exports = { buildDesignPdf, rgbOf };
+module.exports = { placedPdfMatrix, buildDesignPdf, rgbOf };

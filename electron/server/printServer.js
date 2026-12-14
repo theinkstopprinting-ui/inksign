@@ -80,7 +80,10 @@ function ppd() {
   return ctx.ppdLib.loadPpd(d?.config?.ppdFile || d?.config?.model || 'xerox-7845');
 }
 
+let stopped = false;
+let timers = [];
 function save() {
+  if (stopped) return; // stopped (app closing, or a test tearing down): work still finishing writes nothing
   const tmp = `${jobsFile()}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(jobs, null, 1));
   fs.renameSync(tmp, jobsFile());
@@ -627,6 +630,7 @@ async function x(fn, args = []) {
 
 function init(c) {
   ctx = c;
+  stopped = false;
   profiling.init({ store: ctx.store, printServer: module.exports, gs: ctx.gs, ppd, catalog, profilesDir: ctx.profilesDir || path.join(ctx.dir, '..', 'profiles') });
   fs.mkdirSync(path.join(ctx.dir, 'spool'), { recursive: true });
   try { jobs = JSON.parse(fs.readFileSync(jobsFile(), 'utf8')); } catch { jobs = []; }
@@ -641,10 +645,11 @@ function init(c) {
   // daily meter read
   const t3 = setTimeout(autoMeter, 2 * 60 * 1000); t3.unref?.();
   const t4 = setInterval(autoMeter, 4 * 3600 * 1000); t4.unref?.();
+  timers = [t, t2, t3, t4];
   pump();
 }
 function onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
-function stop() { stopCapture(); }
+function stop() { stopped = true; for (const t of timers) { clearInterval(t); clearTimeout(t); } timers = []; stopCapture(); }
 
 module.exports = {
   init, stop, state, capabilities, submit, action, setProps, preview, checkProps, thumb, original, saveCatalog, saveTrays, setPaused,

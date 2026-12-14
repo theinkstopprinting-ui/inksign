@@ -11,6 +11,7 @@ import * as FX from '../../lib/docEffects.js';
 import { toScene, toSvg, cutGroups, cropScene } from '../../lib/docExport.js';
 import PrintWindow from '../PrintWindow.jsx';
 import { pdfToObjects, asGroup } from '../../lib/pdfObjects.js';
+import { placePdfPage } from '../../lib/pdfPlace.js';
 import { makeText, retext, toOutlines, changeCase, serialText } from '../../lib/docText.js';
 import { qrPaths, code128Paths } from '../../lib/barcode.js';
 import { importSvg } from '../../lib/importSvg.js';
@@ -276,14 +277,40 @@ export default function Design({ devices, jobs = [], active, onJobsSent, incomin
     apply((d) => ({ ...d, objects: [...d.objects, ...list] }));
     setSel(list.map((o) => o.id));
   };
+  // PDF / AI / EPS come in placed as-is (they print exactly as the file); "Edit PDF as shapes" opens them
+  // as editable shapes. Cut lines in the file (CutContour) also come in as cut lines on top.
   const importPdfFile = async (f, page = 1) => {
-    const r = await pdfToObjects(pdfjs, b64ToBytes(f.base64), { page, imageToDataUrl });
-    if (!r.objects.length) throw new Error('Nothing on that page could be read');
-    // a page-size white background box is usually an export artifact: drop it
-    const objs = r.objects.filter((o) => !(o.fill?.color === '#ffffff' && !o.stroke?.color && o.w > r.page.w * 0.98 && o.h > r.page.h * 0.98));
-    const notes = [...(f.notes || []), ...r.notes];
-    if (r.pages > 1 && page === 1) notes.push(`${r.pages} pages — opened page 1 (File › Import page…)`);
-    return { objs, notes, pageSize: r.page, pages: r.pages };
+    const bytes = b64ToBytes(f.base64);
+    const pl = await placePdfPage(pdfjs, bytes, f.base64, { page, name: f.name });
+    let cuts = [];
+    try { cuts = (await pdfToObjects(pdfjs, bytes, { page })).objects.filter((o) => o.cut); } catch { /* no readable cut lines */ }
+    const notes = [...(f.notes || [])];
+    if (pl.pages > 1 && page === 1) notes.push(`${pl.pages} pages — opened page 1 (File › Import page…)`);
+    if (cuts.length) notes.push(`${cuts.length} cut line${cuts.length > 1 ? 's' : ''} from the file`);
+    return { objs: [pl.object, ...cuts], notes, pageSize: pl.page, pages: pl.pages };
+  };
+  // A placed PDF → editable shapes, in the same place and size (patterns, see-through effects and
+  // dashed lines may not come across exactly — the placed PDF is what prints true)
+  const editPdfAsShapes = async (o) => {
+    if (!o || !o.pdf) return;
+    if (o.flipX || o.flipY) { flash('Turn off the flip first, then open it as shapes'); return; }
+    setBusy('Opening the PDF as shapes…');
+    try {
+      const r = await pdfToObjects(pdfjs, b64ToBytes(o.pdf.base64), { page: o.pdf.page || 1, imageToDataUrl });
+      const objs = r.objects.filter((x) => !(x.fill?.color === '#ffffff' && !x.stroke?.color && x.w > r.page.w * 0.98 && x.h > r.page.h * 0.98));
+      if (!objs.length) throw new Error('Nothing on that page could be read as shapes');
+      let list = asGroup(objs);
+      const ids = list.map((x) => x.id);
+      let tmp = { ...docRef.current, objects: list };
+      tmp = D.scaleSel(tmp, ids, o.w / o.bw, o.h / o.bh, { x: 0, y: 0 });
+      tmp = D.move(tmp, ids, o.x, o.y);
+      if (o.rot) tmp = D.rotateSel(tmp, ids, o.rot, { x: o.x + o.w / 2, y: o.y + o.h / 2 });
+      list = tmp.objects;
+      apply((d) => { const all = [...d.objects]; const i = all.findIndex((x) => x.id === o.id); all.splice(i < 0 ? all.length : i, i < 0 ? 0 : 1, ...list); return { ...d, objects: all }; });
+      setSel(ids);
+      flash('Opened as shapes — check patterns, see-through effects and dashed lines; Undo puts the exact PDF back');
+    } catch (e) { flash(e.message); }
+    setBusy('');
   };
   const importFiles = async (files, { asNewDoc = false } = {}) => {
     setBusy('Opening artwork…');
@@ -923,7 +950,8 @@ export default function Design({ devices, jobs = [], active, onJobsSent, incomin
       ['Trim marks…', () => PD('trim', 'Trim marks', [{ key: 'page', label: 'At the page corners', type: 'bool', default: !S(1) }, { key: 'off', label: 'Gap from the art', type: 'in', default: 3.175 }, { key: 'len', label: 'Length', type: 'in', default: 6.35 }],
         (v) => fx((d) => FX.trimMarks(d, ids, { usePage: v.page, offsetMm: v.off, lengthMm: v.len })))],
       null,
-      ['Trace picture to shapes…', () => traceDlg(false), '', !(selObjs.length === 1 && selObjs[0].type === 'image')],
+      ['Trace picture to shapes…', () => traceDlg(false), '', !(selObjs.length === 1 && selObjs[0].type === 'image' && !selObjs[0].pdf)],
+      ['Edit PDF as shapes', () => editPdfAsShapes(selObjs[0]), '', !(selObjs.length === 1 && selObjs[0].type === 'image' && selObjs[0].pdf)],
     ],
     View: [
       ['Fit page', () => canvas.current?.fit(), 'Ctrl+0'], ['Zoom to selection', () => canvas.current?.fitSelection(), 'Ctrl+2', !S(1)], ['Actual size', () => canvas.current?.actual(), 'Ctrl+1'],
@@ -1414,7 +1442,7 @@ export default function Design({ devices, jobs = [], active, onJobsSent, incomin
         <div className="dz-right-body">
           {tab === 'props' && (selObjs.length
             ? <ObjectProps objs={selObjs} apply={apply} setBox={setBox} fonts={fonts} onText={(o, p) => { if (p.font) setOpts((x) => ({ ...x, lastFont: { file: p.font, name: p.fontName } })); if (p.sizeMm) setOpts((x) => ({ ...x, lastSize: p.sizeMm })); onText(o, p); }}
-              onOutline={toOutlinesIds} onTraceCut={() => traceDlg(true)} />
+              onOutline={toOutlinesIds} onTraceCut={() => traceDlg(true)} onEditPdf={editPdfAsShapes} />
             : <PageProps doc={doc} setPage={(patch) => apply((d) => ({ ...d, ...patch }), 'page')} stats={stats} />)}
           {tab === 'fill' && <FillStroke objs={selObjs.filter((o) => !o.cut)} apply={apply} swatches={swatches} addSwatch={(c) => setSwatches((s) => (s.includes(c) ? s : [...s, c]))} />}
           {tab === 'contour' && (

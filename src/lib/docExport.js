@@ -6,6 +6,10 @@ import { isClosed, bounds, sortCutOrder } from './geometry.js';
 
 const visible = (doc) => doc.objects.filter((o) => !o.hidden);
 
+/** A picture object that is really a placed PDF page whose preview hasn't been changed */
+export const pdfPreviewKey = (src) => `${String(src).length}:${String(src).slice(-48)}`;
+export const isPlacedPdf = (o) => !!(o && o.type === 'image' && o.pdf && o.pdf.base64 && o.pdf.key === pdfPreviewKey(o.src));
+
 export function imageMatrix(o) {
   const p0 = placePoint(o, { x: 0, y: 0 }), px = placePoint(o, { x: o.bw, y: 0 }), py = placePoint(o, { x: 0, y: o.bh });
   return [px.x - p0.x, px.y - p0.y, py.x - p0.x, py.y - p0.y, p0.x, p0.y];
@@ -17,7 +21,13 @@ export function toScene(doc, { marks = null, only = null } = {}) {
   for (const o of visible(doc)) {
     if (only && !only.includes(o.id)) continue;
     const opacity = o.opacity != null && o.opacity < 1 ? o.opacity : undefined;
-    if (o.type === 'image') { items.push({ kind: 'image', dataUrl: o.src, m: imageMatrix(o), opacity }); continue; }
+    if (o.type === 'image') {
+      // a placed PDF prints from the PDF itself (exact vectors); its picture is only the on-screen preview.
+      // If the picture was changed (an effect, a trace edit) the changed picture is what prints.
+      if (isPlacedPdf(o)) items.push({ kind: 'pdf', base64: o.pdf.base64, page: o.pdf.page || 1, m: imageMatrix(o), opacity });
+      else items.push({ kind: 'image', dataUrl: o.src, m: imageMatrix(o), opacity });
+      continue;
+    }
     const paths = placedPaths(o);
     if (!paths.length) continue;
     if (o.cut) { items.push({ kind: 'path', paths, cut: true }); continue; }
@@ -118,7 +128,7 @@ export const closedCount = (paths) => paths.filter(isClosed).length;
 /** A scene cut down to a box (mm on the page) — Flexi prints the art's bounding box, not the whole page */
 export function cropScene(scene, b) {
   const dx = -b.minX, dy = -b.minY;
-  const items = scene.items.map((it) => (it.kind === 'image'
+  const items = scene.items.map((it) => (it.kind === 'image' || it.kind === 'pdf'
     ? { ...it, m: [it.m[0], it.m[1], it.m[2], it.m[3], it.m[4] + dx, it.m[5] + dy] }
     : { ...it, paths: it.paths.map((p) => p.map((q) => ({ x: q.x + dx, y: q.y + dy }))) }));
   return { ...scene, w: b.maxX - b.minX, h: b.maxY - b.minY, items };

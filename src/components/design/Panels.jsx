@@ -144,7 +144,7 @@ export function PageProps({ doc, setPage, stats }) {
   );
 }
 
-export function ObjectProps({ objs, apply, setBox, fonts, onText, onOutline, onTraceCut }) {
+export function ObjectProps({ objs, apply, setBox, fonts, onText, onOutline, onTraceCut, onEditPdf }) {
   const b = D.selBounds(objs);
   const one = objs.length === 1 ? objs[0] : null;
   const [ratio, setRatio] = useState(true);
@@ -227,9 +227,10 @@ export function ObjectProps({ objs, apply, setBox, fonts, onText, onOutline, onT
       {one && one.type === 'image' && (
         <>
           <div className="muted small">
-            {one.natPx ? `${one.natPx.w} × ${one.natPx.h} px · ${Math.round(one.natPx.w / (one.w / MM))} ppi at this size` : 'Picture'}
+            {one.pdf ? 'PDF artwork — prints exactly as the file (vectors, text and effects kept)' : one.natPx ? `${one.natPx.w} × ${one.natPx.h} px · ${Math.round(one.natPx.w / (one.w / MM))} ppi at this size` : 'Picture'}
           </div>
-          <button className="btn small" onClick={() => onTraceCut(one)}>Contour cut around the picture…</button>
+          <button className="btn small" onClick={() => onTraceCut(one)}>Contour cut around the {one.pdf ? 'artwork' : 'picture'}…</button>
+          {one.pdf && onEditPdf && <button className="btn small" onClick={() => onEditPdf(one)} title="Turns the PDF into editable shapes. Patterns, see-through effects and dashed lines may not come across exactly.">Edit PDF as shapes</button>}
         </>
       )}
     </div>
