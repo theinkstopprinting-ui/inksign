@@ -16,6 +16,7 @@ import HistoryPage from './components/HistoryPage.jsx';
 import InventoryPage from './components/InventoryPage.jsx';
 import JobCenter from './components/server/JobCenter.jsx';
 import Home from './components/Home.jsx';
+import AiPage from './components/AiPage.jsx';
 import Icon from './components/shell/Icon.jsx';
 import { gatherLocal } from './lib/localPresets.js';
 
@@ -39,6 +40,7 @@ const NAV = [
     ['inventory', 'Rolls & stock', 'stock', 'Vinyl and media rolls'],
     ['mockup', 'Mockup', 'mockup', 'Show the customer how it will look'],
     ['usage', 'Usage & costs', 'usage', 'Media, ink and time per job'],
+    ['ai', 'AI helper', 'spark', 'Ask anything, today\'s summary, print doctor, media advice, email to quote'],
   ] },
   { title: 'Set up', items: [
     ['devices', 'Devices', 'devices', 'Cutters and printers'],
@@ -200,6 +202,7 @@ export default function App() {
         {tab === 'inventory' && <InventoryPage />}
         {tab === 'queue' && <QueueView jobs={jobs} devices={devices} statuses={statuses} reload={async () => { await reloadJobs(); await reloadDevices(); }} />}
         {tab === 'usage' && <Usage jobs={jobs} />}
+        {tab === 'ai' && <AiPage devices={devices} jobs={jobs} goSettings={() => setTab('settings')} />}
         {tab === 'color' && <ColorPage devices={devices} />}
         {tab === 'settings' && (owner ? <Settings devices={devices} onUsersChanged={loadUsers} />
           : <div className="settings-page"><AppearanceCard /><div className="card"><h2 className="card-title">Settings</h2><p className="muted">Only an owner can change the shop settings. Sign out and sign in as an owner.</p></div></div>)}

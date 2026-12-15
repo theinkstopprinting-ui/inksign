@@ -768,6 +768,14 @@ function registerIpc() {
   ipcMain.handle('ai:test', () => ai.test());
   ipcMain.handle('ai:parseSpecs', (_e, text, ctx) => ai.parseSpecs(text, ctx));
   ipcMain.handle('ai:checkArt', (_e, images, facts) => ai.checkArt(images, facts));
+  ipcMain.handle('ai:chat', (_e, messages, ctx) => ai.chat(messages, ctx));
+  ipcMain.handle('ai:doctor', (_e, input) => ai.doctor(input));
+  ipcMain.handle('ai:advise', (_e, input) => ai.advise(input));
+  ipcMain.handle('ai:proofMessage', (_e, input) => ai.proofMessage(input));
+  ipcMain.handle('ai:daySummary', (_e, data) => ai.daySummary(data));
+  ipcMain.handle('ai:emailToJob', (_e, text, ctx) => ai.emailToJob(text, ctx));
+  ipcMain.handle('ai:signLayout', (_e, input) => ai.signLayout(input));
+  ipcMain.handle('ai:brandColors', (_e, input) => ai.brandColors(input));
 
   ipcMain.handle('press:impose', async (_e, src, opts) => {
     const r = await impose(pressSource(src), opts);

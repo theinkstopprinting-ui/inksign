@@ -31,6 +31,7 @@ import { SYMBOLS, LAYOUTS } from '../../lib/symbols.js';
 import AlignTest from './AlignTest.jsx';
 import { TEMPLATES, templateSetup } from '../../lib/templates.js';
 import { preflightDoc } from '../../lib/docPreflight.js';
+import { PictureTools, SignLayoutDialog } from './AiDesign.jsx';
 import { parseList, fillText, fieldsIn } from '../../lib/nameList.js';
 import * as PG from '../../lib/pages.js';
 import { ParamDialog, PrintCutDialog, JobInfo, Modal } from './Dialogs.jsx';
@@ -1050,9 +1051,12 @@ export default function Design({ devices, jobs = [], active, onJobsSent, incomin
     Images: [
       ['Import a picture…', () => doImport(false)], null,
       ['Vectorize (trace the picture to shapes)…', () => traceDlg(false), '', !pic],
-      ['Contour cut around the picture…', () => traceDlg(true), '', !pic],
+      ['Contour cut around the picture…', () => traceDlg(true), '', !pic], null,
+      ['Clean up logo (take the background off)…', () => setDialog({ kind: 'pictools', mode: 'clean' }), '', !pic],
+      ['Fix low resolution (enlarge)…', () => setDialog({ kind: 'pictools', mode: 'enlarge' }), '', !pic],
+      ['Find the brand colours…', () => setDialog({ kind: 'pictools', mode: 'colors' }), '', !pic],
     ],
-    Text: [['Type new text', () => setTool('text'), 'T'], ['Name list / variable data…', () => setDialog({ kind: 'names' }), '', !textObjs.length], ...base.Text],
+    Text: [['Type new text', () => setTool('text'), 'T'], ['✨ Sign layout from wording…', () => setDialog({ kind: 'signlayout' })], ['Name list / variable data…', () => setDialog({ kind: 'names' }), '', !textObjs.length], ...base.Text],
     Curves: [
       ...base.Effects.filter((x) => x && x[0].startsWith('Combine › ')).map((x) => [x[0].slice(10), ...x.slice(1)]), null,
       ...pick('Effects', 'Outline…', 'Create cut contour…'), null,
@@ -1601,6 +1605,14 @@ export default function Design({ devices, jobs = [], active, onJobsSent, incomin
             </div>
           ))}
         </Modal>
+      )}
+      {dialog?.kind === 'pictools' && selObjs.length === 1 && selObjs[0].type === 'image' && (
+        <PictureTools obj={selObjs[0]} mode={dialog.mode} onClose={() => setDialog(null)}
+          onApply={(patch, note) => { const id = selObjs[0].id; apply((d) => D.update(d, [id], patch)); setDialog(null); flash(note); }} />
+      )}
+      {dialog?.kind === 'signlayout' && (
+        <SignLayoutDialog page={doc.page} fonts={fonts} onClose={() => setDialog(null)}
+          onUse={(objs) => { apply((d) => ({ ...d, objects: [...d.objects, ...objs] })); setSel(objs.map((o) => o.id)); setDialog(null); flash('Layout added — it\'s ordinary text and shapes: double-click a line to change it'); }} />
       )}
       {dialog?.kind === 'preflight' && (
         <Modal title="Preflight" onClose={() => setDialog(null)} foot={<button className="btn" onClick={() => setDialog(null)}>Close</button>}>

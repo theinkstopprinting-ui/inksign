@@ -18,7 +18,7 @@ const LOOKS = opt('looks', 'midnight,dark,light').split(',');
 const ONLY = opt('only', '') ? opt('only', '').split(',') : null;
 
 // Pages by their menu name, then extra screens opened from them
-const PAGES = ['Home', 'Design & Cut', 'Press (Xerox)', 'Xerox Server', 'Job queue', 'History', 'Today', 'Orders', 'Rolls & stock', 'Mockup', 'Usage & costs', 'Devices', 'Color', 'Settings'];
+const PAGES = ['Home', 'Design & Cut', 'Press (Xerox)', 'Xerox Server', 'Job queue', 'History', 'Today', 'Orders', 'Rolls & stock', 'Mockup', 'Usage & costs', 'AI helper', 'Devices', 'Color', 'Settings'];
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 // Errors that come from having no real printers / network here, not from the screens
@@ -69,6 +69,8 @@ function seed(dataDir) {
     job({ id: 'seed-5', dev: g, name: 'Truck door lettering', action: 'paths', status: 'done', message: 'Sent 27,805 bytes (GP-GL)', ago: 6 * H, color: '#111827', label: 'ACME', info: { wIn: 28.2, hIn: 11.6 }, extra: { finishedAt: now - 6 * H } }),
   ];
   fs.writeFileSync(path.join(dataDir, 'jobs.json'), JSON.stringify(jobs, null, 1));
+  // a placeholder AI key, so the AI buttons and pages show (nothing is sent — no AI button is pressed)
+  fs.writeFileSync(path.join(dataDir, 'ai-key.bin'), 'P1sk-ant-screen-test');
 }
 
 (async () => {

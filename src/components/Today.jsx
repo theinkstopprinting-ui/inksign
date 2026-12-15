@@ -2,6 +2,7 @@
 // machine already has waiting. "Do next" opens the artwork where it's made.
 import React, { useEffect, useMemo, useState } from 'react';
 import { TARGETS, guessTarget, DONE, openItem, ProofChip } from './Orders.jsx';
+import { gatherShop, Answer } from './AiPage.jsx';
 
 const api = window.inksign;
 const clean = (m) => String(m || '').replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
@@ -19,6 +20,13 @@ export default function Today({ jobs = [], devices = [], openIn, goSettings }) {
   const [busy, setBusy] = useState('');
   const [over, setOver] = useState({}); // machine picked by hand for an item
   const [art, setArt] = useState({}); // artwork check per item: { level, notes }
+  const [aiKey, setAiKey] = useState(false);
+  const [summary, setSummary] = useState(null); // { busy } | { text } | { error }
+  useEffect(() => { api.ai.state().then((st) => setAiKey(!!st.hasKey)).catch(() => {}); }, []);
+  const summarise = async () => {
+    setSummary({ busy: true });
+    try { setSummary(await api.ai.daySummary(await gatherShop({ devices, jobs }))); } catch (e) { setSummary({ error: clean(e.message) }); }
+  };
   const load = async () => { setErr(''); try { setOrders(await api.inkflow.orders()); } catch (e) { setErr(clean(e.message)); setOrders([]); } };
   useEffect(() => { load(); const t = setInterval(load, 120000); return () => clearInterval(t); }, []);
 
@@ -65,9 +73,16 @@ export default function Today({ jobs = [], devices = [], openIn, goSettings }) {
             <span className={`stat-pill ${counts.late ? 'bad' : ''}`}><b>{counts.late}</b> late</span>
             <span className={`stat-pill ${counts.today ? 'warn' : ''}`}><b>{counts.today}</b> due today</span>
           </div>
+          {aiKey && <button className="btn ai-btn" onClick={summarise} disabled={summary?.busy}>{summary?.busy ? 'Reading the shop…' : '✨ Summarise my day'}</button>}
           <button className="btn" onClick={load}>Refresh</button>
         </div>
       </header>
+      {summary && !summary.busy && (
+        <div className="card today-summary">
+          <div className="row" style={{ justifyContent: 'space-between' }}><b>Today at a glance</b><button className="btn ghost small" onClick={() => setSummary(null)}>✕</button></div>
+          {summary.error ? <div className="error">{summary.error}</div> : <Answer text={summary.text} />}
+        </div>
+      )}
       {err && (/address|inkflow/i.test(err)
         ? <div className="notice-bar"><span>{err}</span>{goSettings && <button className="btn small" onClick={goSettings}>Open Settings</button>}</div>
         : <div className="notice-bar bad"><span>{err}</span><button className="btn small" onClick={load}>Try again</button></div>)}

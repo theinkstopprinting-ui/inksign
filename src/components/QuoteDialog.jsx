@@ -4,10 +4,10 @@ const api = window.inksign;
 const clean = (m) => String(m || '').replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 
 // Create an InkFlow quote from InkSign's price (or add the lines to an order), and attach the proof.
-export default function QuoteDialog({ lines: initial, defaultName, makeProof, onClose }) {
+export default function QuoteDialog({ lines: initial, defaultName, makeProof, onClose, initialQuery = '' }) {
   const [lines, setLines] = useState(initial);
   const [mode, setMode] = useState('new');
-  const [q, setQ] = useState('');
+  const [q, setQ] = useState(initialQuery);
   const [found, setFound] = useState([]);
   const [pick, setPick] = useState(null);
   const [nickname, setNickname] = useState(defaultName || '');

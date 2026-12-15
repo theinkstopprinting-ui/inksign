@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 
 const api = window.inksign;
 const clean = (m) => String(m || '').replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
@@ -14,6 +14,21 @@ export default function ProofButton({ order, makeProof, label = 'Send proof to I
   const [ask, setAsk] = useState(false); // also email it to the customer for approval
   const [note, setNote] = useState('');
   const [choose, setChoose] = useState(null); // { orderId, label } waiting for "send" / "send for approval"
+  const [aiKey, setAiKey] = useState(false);
+  const [writing, setWriting] = useState(false);
+  useEffect(() => { if (choose && ask) api.ai.state().then((st) => setAiKey(!!st.hasKey)).catch(() => {}); }, [choose, ask]);
+  // proof message writer: a short friendly note for the customer, from what we know about the order
+  const writeNote = async () => {
+    setWriting(true);
+    try {
+      let o = null;
+      try { o = (await api.inkflow.orders(choose.orderId))?.find?.((x) => x.id === choose.orderId) || null; } catch { /* just the label */ }
+      const items = (o?.items || []).map((it) => `${it.qty || 1} × ${it.name}${it.widthIn ? ` ${it.widthIn}×${it.heightIn}"` : ''}${it.material ? ` on ${it.material}` : ''}`).join('; ');
+      const r = await api.ai.proofMessage({ customer: o?.customer || choose.customer || '', item: o?.nickname || choose.item || choose.label, details: items, extra: note.trim() });
+      setNote(r.text);
+    } catch (e) { setMsg(clean(e.message)); }
+    setWriting(false);
+  };
 
   const send = async (orderId, labelText) => {
     setBusy(true); setMsg('');
@@ -45,9 +60,10 @@ export default function ProofButton({ order, makeProof, label = 'Send proof to I
             <label className="check" style={{ margin: '10px 0' }}><input type="checkbox" checked={ask} onChange={(e) => setAsk(e.target.checked)} /> Email it to the customer to approve now</label>
             {ask && (<>
               <p className="muted small">They get InkFlow's proof email with a link to see it and OK it (or ask for changes). The order stays in production; Orders and Today show when they answer.</p>
-              <label className="field"><span className="muted small">Note to the customer (optional)</span>
+              <label className="field"><span className="muted small row" style={{ justifyContent: 'space-between' }}>Note to the customer (optional){aiKey && <button type="button" className="btn small ai-btn" disabled={writing} onClick={writeNote} title={note.trim() ? 'Uses what you typed as points to mention' : ''}>{writing ? 'Writing…' : '✨ Write it for me'}</button>}</span>
                 <textarea rows={3} className="ai-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Colours on screen are close — the vinyl is the gloss red you picked." /></label>
             </>)}
+            {msg && <div className="studio-msg">{msg}</div>}
             <div className="modal-foot">
               <button className="btn" onClick={() => setChoose(null)}>Cancel</button>
               <button className="btn btn-primary" disabled={busy} onClick={() => send(choose.orderId, choose.label)}>{busy ? 'Sending…' : ask ? 'Send to the customer' : 'Add to the order'}</button>
@@ -63,7 +79,7 @@ export default function ProofButton({ order, makeProof, label = 'Send proof to I
             {orders === null && <div className="muted">Loading orders…</div>}
             <div className="pick-list">
               {shown.map((o) => (
-                <button key={o.id} className="piece" disabled={busy} onClick={() => setChoose({ orderId: o.id, label: o.number })}>
+                <button key={o.id} className="piece" disabled={busy} onClick={() => setChoose({ orderId: o.id, label: o.number, customer: o.customer, item: o.nickname })}>
                   <span><b>{o.number}</b> — {o.customer}{o.nickname ? ` · ${o.nickname}` : ''}</span>
                   <span className="muted small">{o.dueDate ? `due ${new Date(o.dueDate).toLocaleDateString()}` : ''}</span>
                 </button>
