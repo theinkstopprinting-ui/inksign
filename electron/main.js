@@ -105,7 +105,7 @@ function registerIpc() {
   });
 
   // Proofs to InkFlow: builds the same PDF the job prints (or takes a PNG mockup) and attaches it to the order.
-  ipcMain.handle('proof:send', async (_e, orderId, { kind, name, note, payload }) => {
+  ipcMain.handle('proof:send', async (_e, orderId, { kind, name, note, payload, sendForApproval, message }) => {
     let bytes;
     if (kind === 'png') bytes = Buffer.from(String(payload.dataUrl).split(',')[1], 'base64');
     else if (kind === 'wide') bytes = (await buildWidePdf(layoutWide({ items: payload.items, ...payload.opts }), { showGrommets: true, white: payload.opts.white ? { ...payload.opts.white } : null })).pdf;
@@ -113,7 +113,17 @@ function registerIpc() {
     else if (kind === 'printcut') bytes = await buildPrintCutPdf({ ...payload.job, cutContour: true });
     else if (kind === 'design') bytes = await require('./lib/proofPdf').buildProofPdf(payload.scene, { shop: store.getSettings().shopName || 'The Ink Stop', ...payload.info });
     else throw new Error('Unknown proof');
-    return inkflow.sendProof(store.getSettings().inkflow || {}, orderId, { name, note, bytes: Buffer.from(bytes) });
+    bytes = Buffer.from(bytes);
+    // the customer's approval page shows a picture: the PNG itself, or the PDF's first page drawn
+    let preview = null;
+    if (sendForApproval) {
+      if (bytes.subarray(0, 4).toString('latin1') === '%PDF') {
+        const g = await require('./lib/ghostscript').run(['-sDEVICE=png16m', '-r110', '-dTextAlphaBits=4', '-dGraphicsAlphaBits=4', '-dFirstPage=1', '-dLastPage=1', '-o', '/out/p.png', '/in/p.pdf'], { files: { '/in/p.pdf': bytes }, outputs: ['/out/p.png'] });
+        preview = g.out && g.out['/out/p.png'] ? Buffer.from(g.out['/out/p.png']) : null;
+        if (!preview) throw new Error('Couldn\'t draw a picture of the proof for the customer');
+      } else preview = bytes;
+    }
+    return inkflow.sendProof(store.getSettings().inkflow || {}, orderId, { name, note, bytes, preview, sendForApproval, message });
   });
   // Variable data: one page per row on the template, returned as a PDF to impose
   ipcMain.handle('vdp:build', async (_e, template, o) => {
@@ -473,17 +483,33 @@ function registerIpc() {
     if (!d) return [];
     return drivers.fieldOptions(d.driver, key, { ...d.config, ...(patch || {}) });
   });
-  ipcMain.handle('print:send', async (_e, deviceId, source, layout, job = {}) => {
-    const d = store.getDevice(deviceId);
-    if (!d || d.kind !== 'printer') throw new Error('Pick a printer');
+  // The final print PDF a job sends: the artwork, laid out on the roll for roll printers
+  const buildPrintPdf = async (d, source, layout, job) => {
     let src;
     if (source.scene) src = (await require('./lib/designPdf').buildDesignPdf(source.scene, { cut: job.keepCutLines ? 'spot' : 'omit', title: job.name })).pdf;
     else if (source.pdfBase64) src = Buffer.from(source.pdfBase64, 'base64');
     else if (source.filePath) src = fs.readFileSync(source.filePath);
     else throw new Error('Nothing to print');
     const roll = ['hp-latex', 'flexi-hotfolder', 'epson'].includes(d.driver);
-    let pdf = src;
-    if (roll && layout) pdf = (await require('./lib/printLayout').buildLayoutPdf(src, { ...layout, name: job.name })).pdf;
+    if (roll && layout) return (await require('./lib/printLayout').buildLayoutPdf(src, { ...layout, name: job.name })).pdf;
+    return src;
+  };
+  // "Preview what prints": that PDF drawn by the RIP's own engine, with the job's colour profile
+  ipcMain.handle('print:ripPreview', async (_e, deviceId, source, layout, job = {}) => {
+    const d = store.getDevice(deviceId);
+    if (!d || d.kind !== 'printer') throw new Error('Pick a printer');
+    const pdf = await buildPrintPdf(d, source, layout, job);
+    let icc = null, iccName = '';
+    if (d.driver === 'hp-latex') {
+      try { const r = require('./drivers/hpLatex').resolve(d.config || {}, { mediaId: job.hpMediaId, modeKey: job.hpModeKey, icc: job.icc }); icc = r.icc; iccName = r.iccName; } catch (e) { iccName = `profile not found (${e.message})`; }
+    }
+    const r = await require('./lib/ripPreview').ripPreview(pdf, { icc, intent: job.intent != null && job.intent !== '' ? Number(job.intent) : 0, removeCut: d.driver === 'hp-latex' ? !job.keepCutLines : false });
+    return { ...r, iccName, driver: d.driver };
+  });
+  ipcMain.handle('print:send', async (_e, deviceId, source, layout, job = {}) => {
+    const d = store.getDevice(deviceId);
+    if (!d || d.kind !== 'printer') throw new Error('Pick a printer');
+    const pdf = await buildPrintPdf(d, source, layout, job);
     const file = path.join(designDir(), `${safeName(job.name)}-${Date.now()}.pdf`);
     fs.writeFileSync(file, pdf);
     const options = {};
@@ -577,6 +603,10 @@ function registerIpc() {
     }
     return out;
   });
+  // Today: each order item's artwork downloaded and checked (size, bleed, resolution, fonts, cut lines),
+  // kept for 30 minutes so the board can refresh without downloading everything again
+  const artCheck = require('./lib/artCheck');
+  ipcMain.handle('inkflow:checkArt', (_e, items) => artCheck.checkItems(items, { download: (f) => inkflow.downloadFile(iflCfg(), f) }));
   ipcMain.handle('inkflow:report', (_e, orderId, payload) => inkflow.reportStatus(iflCfg(), orderId, payload));
 
   // ---- Updates ----

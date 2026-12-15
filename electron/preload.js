@@ -50,6 +50,7 @@ contextBridge.exposeInMainWorld('inksign', {
     orders: (id) => ipcRenderer.invoke('inkflow:orders', id),
     files: (files) => ipcRenderer.invoke('inkflow:files', files),
     report: (orderId, payload) => ipcRenderer.invoke('inkflow:report', orderId, payload),
+    checkArt: (items) => ipcRenderer.invoke('inkflow:checkArt', items),
     onOpen: (cb) => { const h = (_e, id) => cb(id); ipcRenderer.on('inkflow:open', h); return () => ipcRenderer.removeListener('inkflow:open', h); },
   },
   updates: {
@@ -218,6 +219,7 @@ contextBridge.exposeInMainWorld('inksign', {
     wake: (deviceId) => ipcRenderer.invoke('print:wake', deviceId),
     fieldOptions: (deviceId, key, patch) => ipcRenderer.invoke('print:fieldOptions', deviceId, key, patch),
     send: (deviceId, source, layout, job) => ipcRenderer.invoke('print:send', deviceId, source, layout, job),
+    ripPreview: (deviceId, source, layout, job) => ipcRenderer.invoke('print:ripPreview', deviceId, source, layout, job),
   },
   design: {
     openArt: (multi) => ipcRenderer.invoke('design:openArt', multi),

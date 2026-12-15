@@ -116,7 +116,11 @@ async function checkArt(images, facts, io) {
     if (m) content.push({ type: 'text', text: i === 0 ? 'Front:' : 'Back:' }, { type: 'image', source: { type: 'base64', media_type: m[1], data: m[3] } });
   });
   if (!content.length) throw new Error('No picture of the artwork to check');
-  content.push({ type: 'text', text: `Measured: ${JSON.stringify(facts)}\nThe picture shows the whole page including bleed. The dashed trim line is ${facts.bleed || 0}" in from each edge; the safe area is a further 0.125" inside it. Check: text or logos inside the safe area, background reaching the page edge when there is bleed, typos in obvious places (phone, email, web address), low-resolution or blurry images, front/back orientation. Only report what you can see. Call artwork_check.` });
+  const prompt = facts.kind === 'print'
+    // a wide-format / Design & Cut job, drawn by the RIP exactly as it will print
+    ? `This is exactly what will print (drawn by the RIP), ${facts.sizeText || ''} on ${facts.media || 'the media'} (${facts.printer || 'wide-format printer'}). Measured: ${JSON.stringify(facts)}\nCheck: spelling mistakes (especially names, phone numbers, emails, web addresses), text or logos cut off or very close to the edge, blurry or pixelated pictures for this size, white boxes or halos behind logos, anything that looks missing, upside down or mirrored when it shouldn't be, colours that look clearly wrong. Only report what you can see. Call artwork_check.`
+    : `Measured: ${JSON.stringify(facts)}\nThe picture shows the whole page including bleed. The dashed trim line is ${facts.bleed || 0}" in from each edge; the safe area is a further 0.125" inside it. Check: text or logos inside the safe area, background reaching the page edge when there is bleed, typos in obvious places (phone, email, web address), low-resolution or blurry images, front/back orientation. Only report what you can see. Call artwork_check.`;
+  content.push({ type: 'text', text: prompt });
   const reply = await ask({
     system: 'You are a careful prepress checker at a print shop. Be brief and practical; plain words a shop owner understands. Never claim a problem you cannot see.',
     content, tools: [ART_TOOL], maxTokens: 900,

@@ -84,11 +84,14 @@ async function reportStatus(cfg, orderId, payload) {
 }
 
 // Attach a proof (PDF layout or PNG mockup) to an order's files in InkFlow.
-async function sendProof(cfg, orderId, { name, note, bytes }) {
+// With sendForApproval, InkFlow also makes a print-proof approval link (showing `preview`, a PNG of the
+// proof) and emails it to the customer; the order stays in production.
+async function sendProof(cfg, orderId, { name, note, bytes, preview, sendForApproval, message }) {
   const isPdf = bytes.subarray(0, 4).toString('latin1') === '%PDF';
   const fd = new FormData();
   fd.append('file', new Blob([bytes], { type: isPdf ? 'application/pdf' : 'image/png' }), name);
-  fd.append('data', JSON.stringify({ name, note }));
+  if (preview) fd.append('preview', new Blob([preview], { type: 'image/png' }), 'preview.png');
+  fd.append('data', JSON.stringify({ name, note, sendForApproval: !!sendForApproval, message: message || '' }));
   const res = await call(cfg, `/api/inksign/service/orders/${encodeURIComponent(orderId)}/proof`, { method: 'POST', body: fd, timeoutMs: 120000 });
   return res.json();
 }

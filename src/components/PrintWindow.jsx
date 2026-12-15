@@ -160,6 +160,37 @@ export default function PrintWindow({ devices, jobs = [], source, previewPdfBase
   const setH = (h) => { const base = set.rotate % 180 ? job.w : job.h; up({ scale: Math.max(1, (h / base) * 100) }); };
   const center = () => up({ x: Math.max(0, (pw - sz.w) / 2) });
 
+  // the job exactly as it will be sent (same layout, cut lines, colour settings), drawn by the RIP
+  const [ripView, setRipView] = useState(null);
+  const [aiKey, setAiKey] = useState(false);
+  useEffect(() => { api.ai.state().then((st) => setAiKey(!!st.hasKey)).catch(() => {}); }, []);
+  const [aiCheck, setAiCheck] = useState(null);
+  // send the drawn pages to the AI helper (smaller JPEGs) to look for typos, cut-off text, blurry pictures…
+  const aiLook = async () => {
+    setAiCheck({ busy: true });
+    try {
+      const shrink = (url) => new Promise((res, rej) => { const im = new Image(); im.onload = () => { const k = Math.min(1, 1400 / Math.max(im.width, im.height)); const c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height); res(c.toDataURL('image/jpeg', 0.85)); }; im.onerror = rej; im.src = url; });
+      const pics = await Promise.all(ripView.pages.slice(0, 2).map((pg) => shrink(pg.dataUrl)));
+      const r = await api.ai.checkArt(pics, { kind: 'print', printer: dev?.name, media: preset?.name || '', sizeText: `${fmt(sz.w, 2)}″ × ${fmt(sz.h, 2)}″${set.copies > 1 ? ` × ${set.copies}` : ''}`, pageIn: ripView.pages.map((pg) => [Number(pg.wIn.toFixed(2)), Number(pg.hIn.toFixed(2))]) });
+      setAiCheck(r);
+    } catch (e) { setAiCheck({ error: String(e.message).replace(/^Error invoking remote method '[^']+': (Error: )?/, '') }); }
+  };
+  const jobArgs = async () => {
+    const layout = isRoll ? { pieces: p.pieces, usedW: p.usedW, usedL: p.usedL, scale: set.scale, rotate: set.rotate, labels: p.labels.map((l) => ({ ...l, text: labelText })), trim: set.trim ? trimLines(p.pieces) : [] } : null;
+    const src = colorize && source.scene ? { ...source, scene: await colorize(source.scene, dev) } : source;
+    return { layout, src };
+  };
+  const ripPreview = async () => {
+    setErr(''); setRipView({ busy: true });
+    try {
+      if (isRoll && p.problems.length) throw new Error(p.problems[0]);
+      const { layout, src } = await jobArgs();
+      const r = await api.print.ripPreview(dev.id, src, layout, { name: jobName, keepCutLines: color.keepCut, mediaWidthMm: media.widthMm,
+        hpMediaId: isHp ? color.mediaId : undefined, hpModeKey: isHp ? color.modeKey : undefined, icc: isHp ? color.icc : undefined, intent: isHp ? color.intent : undefined });
+      setRipView(r);
+    } catch (e) { setRipView(null); setErr(String(e.message).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')); }
+  };
+
   const send = async () => {
     setErr(''); setBusy(true);
     try {
@@ -438,10 +469,49 @@ export default function PrintWindow({ devices, jobs = [], source, previewPdfBase
           <span className="error">{err || (isRoll && p.problems[0]) || ''}</span>
           <div className="row">
             <button className="btn" onClick={onClose}>Done</button>
+            <button className="btn" disabled={!dev || busy || ripView?.busy || (isRoll && p.problems.length > 0)} onClick={ripPreview} title="Draws the job with the RIP's own engine, exactly as it will be sent — check it before using ink">{ripView?.busy ? 'Drawing…' : 'Preview what prints'}</button>
             <button className="btn btn-primary" disabled={!dev || busy || (isRoll && p.problems.length > 0)} onClick={send}>{busy ? 'Sending…' : sendMode === 'hold' ? 'Send to queue' : 'Send'}</button>
           </div>
         </div>
       </div>
+      {ripView && !ripView.busy && (
+        <div className="modal-back" onMouseDown={(e) => { if (e.target === e.currentTarget) setRipView(null); }}>
+          <div className="modal dialog rip-view" style={{ width: 'min(1100px, 95vw)' }}>
+            <div className="modal-head"><h2>What will print</h2><button className="btn ghost small" onClick={() => setRipView(null)}>✕</button></div>
+            <p className="muted small">
+              Drawn by the RIP's own engine from the exact file this job sends{ripView.softProof ? `, through ${ripView.iccName || 'the colour profile'} — colours as the printer should lay them down` : ripView.driver === 'hp-latex' ? ` — no colour profile (${ripView.iccName || 'printer default'}), so colours here are only a rough guide` : ''}.
+              {ripView.cutLinesRemoved ? ` ${ripView.cutLinesRemoved} cut line${ripView.cutLinesRemoved > 1 ? 's are' : ' is'} left off, as on the print.` : ''}
+              {ripView.total > ripView.pages.length ? ` Showing the first ${ripView.pages.length} of ${ripView.total} pages.` : ''}
+            </p>
+            <div className="rip-pages canvas-area">
+              {ripView.pages.map((pg, i) => (
+                <figure key={i}>
+                  <img src={pg.dataUrl} alt="" className="canvas-paper" />
+                  <figcaption className="muted small">{ripView.pages.length > 1 ? `Page ${i + 1} · ` : ''}{pg.wIn.toFixed(2)}″ × {pg.hIn.toFixed(2)}″</figcaption>
+                </figure>
+              ))}
+            </div>
+            {aiKey && (
+              <div className="rip-ai">
+                {!aiCheck && <button className="btn ai-btn" onClick={aiLook}>✨ Have AI look it over</button>}
+                {aiCheck?.busy && <span className="muted small">Looking it over…</span>}
+                {aiCheck?.error && <span className="error">{aiCheck.error}</span>}
+                {aiCheck?.issues && (<>
+                  <div className="ai-summary">{aiCheck.summary}</div>
+                  <ul className="ai-checks">{aiCheck.issues.map((c, i) => <li key={i} className={`lv-${c.level}`}><i>{c.level === 'ok' ? '✓' : c.level === 'warn' ? '!' : '✕'}</i>{c.text}</li>)}</ul>
+                </>)}
+              </div>
+            )}
+            <div className="modal-foot">
+              <span className="muted small">Compare it with your artwork — anything missing or different here will be missing or different on the print.</span>
+              <div className="row">
+                <button className="btn" onClick={() => { setRipView(null); setAiCheck(null); }}>Back</button>
+                <button className="btn btn-primary" disabled={busy} onClick={() => { setRipView(null); send(); }}>Looks right — {sendMode === 'hold' ? 'send to queue' : 'send'}</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
       {quoting && <QuoteDialog lines={quoteLines()} defaultName={jobName} makeProof={makeProof} onClose={() => setQuoting(false)} />}
       {profMaker && dev && (
         <HpProfileMaker devices={devices} deviceId={dev.id} mediaId={color.mediaId} modeKey={color.modeKey}

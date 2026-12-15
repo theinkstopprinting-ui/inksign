@@ -18,6 +18,18 @@ export function guessTarget(item) {
 
 export const DONE = ['done', 'printed', 'cut'];
 
+/** Where the order's newest proof stands with the customer (sent from InkSign or InkFlow) */
+export function ProofChip({ proof }) {
+  if (!proof) return null;
+  const st = proof.expired ? 'expired' : proof.status;
+  const what = proof.kind === 'layout' ? 'Print proof' : proof.kind === 'production' ? 'First-print proof' : 'Proof';
+  const text = st === 'approved' ? `✓ ${what} OK'd${proof.signer ? ` by ${proof.signer}` : ''}`
+    : st === 'revisions_requested' ? `✕ Changes asked${proof.notes ? `: “${String(proof.notes).slice(0, 60)}${proof.notes.length > 60 ? '…' : ''}”` : ''}`
+      : st === 'expired' ? `${what} link expired` : `${what} sent — waiting`;
+  const when = proof.respondedAt || proof.sentAt;
+  return <span className={`proof-chip ${st}`} title={`${what}: ${st.replace(/_/g, ' ')}${when ? ` · ${new Date(when).toLocaleString()}` : ''}${proof.notes ? `\n${proof.notes}` : ''}`}>{text}</span>;
+}
+
 /** Open one order item's artwork where it's made (used by Orders and the Today board) */
 export async function openItem(openIn, order, item, target) {
   const files = await api.inkflow.files(item.files || []);
@@ -89,7 +101,7 @@ export default function Orders({ openIn, focusOrder, goSettings }) {
           <div className="card" key={o.id}>
             <div className="card-top">
               <div>
-                <div className="card-title">{o.number} — {o.customer}{o.nickname ? <span className="muted"> · {o.nickname}</span> : null}</div>
+                <div className="card-title">{o.number} — {o.customer}{o.nickname ? <span className="muted"> · {o.nickname}</span> : null} <ProofChip proof={o.proof} /></div>
                 <div className="muted small">
                   {o.dueDate ? `Due ${new Date(o.dueDate).toLocaleDateString()}` : 'No due date'}{o.status ? ` · ${o.status}` : ''}
                 </div>

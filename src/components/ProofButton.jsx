@@ -11,19 +11,23 @@ export default function ProofButton({ order, makeProof, label = 'Send proof to I
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+  const [ask, setAsk] = useState(false); // also email it to the customer for approval
+  const [note, setNote] = useState('');
+  const [choose, setChoose] = useState(null); // { orderId, label } waiting for "send" / "send for approval"
 
   const send = async (orderId, labelText) => {
     setBusy(true); setMsg('');
     try {
       const proof = await makeProof();
-      const r = await api.proof.send(orderId, proof);
-      setMsg(`Attached "${r.name}" to ${labelText}. Send it for approval from InkFlow.`);
-      setPicking(false);
+      const r = await api.proof.send(orderId, { ...proof, sendForApproval: ask, message: note.trim() });
+      if (r.approval) setMsg(r.approval.emailed ? `Emailed the print proof to the customer for ${labelText} — you'll see when they OK it (Orders and Today).` : `Made the approval link for ${labelText}, but the email didn't go: ${r.approval.error}. Send it from InkFlow.`);
+      else setMsg(`Attached "${r.name}" to ${labelText}. Send it for approval from InkFlow.`);
+      setPicking(false); setChoose(null);
     } catch (e) { setMsg(clean(e.message)); }
     setBusy(false);
   };
   const open = async () => {
-    if (order) return send(order.orderId, order.label || 'the order');
+    if (order) { setChoose({ orderId: order.orderId, label: order.label || 'the order' }); return; }
     setPicking(true); setMsg('');
     try { setOrders(await api.inkflow.orders()); } catch (e) { setMsg(clean(e.message)); setOrders([]); }
   };
@@ -33,6 +37,24 @@ export default function ProofButton({ order, makeProof, label = 'Send proof to I
     <>
       <button className="btn wide" disabled={disabled || busy} onClick={open}>{busy ? 'Sending proof…' : label}</button>
       {msg && <div className="studio-msg">{msg}</div>}
+      {choose && (
+        <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && setChoose(null)}>
+          <div className="modal dialog" style={{ width: 'min(520px, 92vw)' }}>
+            <div className="modal-head"><h2>Proof for {choose.label}</h2><button className="btn ghost" onClick={() => setChoose(null)}>✕</button></div>
+            <p className="muted small">The proof is added to the order's files in InkFlow.</p>
+            <label className="check" style={{ margin: '10px 0' }}><input type="checkbox" checked={ask} onChange={(e) => setAsk(e.target.checked)} /> Email it to the customer to approve now</label>
+            {ask && (<>
+              <p className="muted small">They get InkFlow's proof email with a link to see it and OK it (or ask for changes). The order stays in production; Orders and Today show when they answer.</p>
+              <label className="field"><span className="muted small">Note to the customer (optional)</span>
+                <textarea rows={3} className="ai-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Colours on screen are close — the vinyl is the gloss red you picked." /></label>
+            </>)}
+            <div className="modal-foot">
+              <button className="btn" onClick={() => setChoose(null)}>Cancel</button>
+              <button className="btn btn-primary" disabled={busy} onClick={() => send(choose.orderId, choose.label)}>{busy ? 'Sending…' : ask ? 'Send to the customer' : 'Add to the order'}</button>
+            </div>
+          </div>
+        </div>
+      )}
       {picking && (
         <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && setPicking(false)}>
           <div className="modal dialog">
@@ -41,7 +63,7 @@ export default function ProofButton({ order, makeProof, label = 'Send proof to I
             {orders === null && <div className="muted">Loading orders…</div>}
             <div className="pick-list">
               {shown.map((o) => (
-                <button key={o.id} className="piece" disabled={busy} onClick={() => send(o.id, o.number)}>
+                <button key={o.id} className="piece" disabled={busy} onClick={() => setChoose({ orderId: o.id, label: o.number })}>
                   <span><b>{o.number}</b> — {o.customer}{o.nickname ? ` · ${o.nickname}` : ''}</span>
                   <span className="muted small">{o.dueDate ? `due ${new Date(o.dueDate).toLocaleDateString()}` : ''}</span>
                 </button>

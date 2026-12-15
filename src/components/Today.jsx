@@ -1,7 +1,7 @@
 // Today: every unfinished order item, by the machine that makes it and by due date, with what each
 // machine already has waiting. "Do next" opens the artwork where it's made.
 import React, { useEffect, useMemo, useState } from 'react';
-import { TARGETS, guessTarget, DONE, openItem } from './Orders.jsx';
+import { TARGETS, guessTarget, DONE, openItem, ProofChip } from './Orders.jsx';
 
 const api = window.inksign;
 const clean = (m) => String(m || '').replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
@@ -18,6 +18,7 @@ export default function Today({ jobs = [], devices = [], openIn, goSettings }) {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState('');
   const [over, setOver] = useState({}); // machine picked by hand for an item
+  const [art, setArt] = useState({}); // artwork check per item: { level, notes }
   const load = async () => { setErr(''); try { setOrders(await api.inkflow.orders()); } catch (e) { setErr(clean(e.message)); setOrders([]); } };
   useEffect(() => { load(); const t = setInterval(load, 120000); return () => clearInterval(t); }, []);
 
@@ -30,6 +31,15 @@ export default function Today({ jobs = [], devices = [], openIn, goSettings }) {
       return { o, it, lane: over[`${o.id}:${it.id}`] || guessTarget(it), due, when: day == null ? 'none' : day < today ? 'late' : day === today ? 'today' : day <= today + 86400000 ? 'tomorrow' : 'later' };
     }))
     .sort((a, b) => (a.due ?? Infinity) - (b.due ?? Infinity)), [orders, today, over]);
+
+  // check each item's artwork in the background (cached on the main side)
+  useEffect(() => {
+    if (!items.length) return undefined;
+    let live = true;
+    const list = items.map((x) => ({ key: `${x.o.id}:${x.it.id}`, files: x.it.files || [], widthIn: x.it.widthIn, heightIn: x.it.heightIn, target: x.lane }));
+    api.inkflow.checkArt(list).then((r) => { if (live) setArt((a) => ({ ...a, ...r })); }).catch(() => {});
+    return () => { live = false; };
+  }, [items.map((x) => `${x.o.id}:${x.it.id}:${x.lane}:${(x.it.files || []).length}`).join('|')]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const waiting = (lane) => {
     const devs = devices.filter((d) => lane.match(d));
@@ -80,6 +90,8 @@ export default function Today({ jobs = [], devices = [], openIn, goSettings }) {
                     <span className={`today-due t-${x.when}`}>{x.when === 'none' ? 'no due date' : x.when === 'late' ? `late · ${new Date(x.due).toLocaleDateString()}` : x.when === 'today' ? 'today' : x.when === 'tomorrow' ? 'tomorrow' : new Date(x.due).toLocaleDateString()}</span>
                   </div>
                   <div className="today-item">{x.it.name}</div>
+                  {x.o.proof && <div><ProofChip proof={x.o.proof} /></div>}
+                  <ArtBadge check={art[`${x.o.id}:${x.it.id}`]} />
                   <div className="muted small">{[x.it.qty && `Qty ${x.it.qty}`, x.it.widthIn && x.it.heightIn && `${x.it.widthIn}×${x.it.heightIn}″`, x.it.material].filter(Boolean).join(' · ')}</div>
                   <div className="today-card-foot">
                     <select className="btn small" value={x.lane} onChange={(e) => setOver((m) => ({ ...m, [`${x.o.id}:${x.it.id}`]: e.target.value }))}>
@@ -95,6 +107,19 @@ export default function Today({ jobs = [], devices = [], openIn, goSettings }) {
           );
         })}
       </div>
+    </div>
+  );
+}
+
+// artwork check result on a Today card: ready / check / problem, with the reasons on hover and click
+function ArtBadge({ check }) {
+  const [open, setOpen] = useState(false);
+  if (!check) return <div className="art-badge wait">Checking artwork…</div>;
+  const text = check.level === 'ok' ? 'Artwork ready' : check.level === 'warn' ? `Artwork: ${check.notes.length} thing${check.notes.length > 1 ? 's' : ''} to check` : 'Artwork problem';
+  return (
+    <div className={`art-badge ${check.level}`}>
+      <button type="button" onClick={() => setOpen((o) => !o)} title={check.notes.map((n) => n.text).join('\n')}>{check.level === 'ok' ? '✓' : check.level === 'warn' ? '!' : '✕'} {text}</button>
+      {open && check.notes.length > 0 && <ul>{check.notes.map((n, i) => <li key={i}>{n.text}</li>)}</ul>}
     </div>
   );
 }
