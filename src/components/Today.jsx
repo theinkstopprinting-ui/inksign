@@ -13,7 +13,7 @@ const LANES = [
 ];
 const startOfDay = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
 
-export default function Today({ jobs = [], devices = [], openIn }) {
+export default function Today({ jobs = [], devices = [], openIn, goSettings }) {
   const [orders, setOrders] = useState(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState('');
@@ -44,11 +44,23 @@ export default function Today({ jobs = [], devices = [], openIn }) {
 
   return (
     <div className="page today">
-      <div className="today-head">
-        <div><b>{items.length}</b> items to make · <span className="t-late">{counts.late} late</span> · <span className="t-today">{counts.today} due today</span></div>
-        <button className="btn small" onClick={load}>Refresh</button>
-      </div>
-      {err && <div className="error">{err}</div>}
+      <header className="page-head">
+        <div>
+          <h1>Today</h1>
+          <p className="muted">Every unfinished InkFlow order item, sorted by the machine that makes it and when it's due.</p>
+        </div>
+        <div className="row">
+          <div className="stat-pills">
+            <span className="stat-pill"><b>{items.length}</b> to make</span>
+            <span className={`stat-pill ${counts.late ? 'bad' : ''}`}><b>{counts.late}</b> late</span>
+            <span className={`stat-pill ${counts.today ? 'warn' : ''}`}><b>{counts.today}</b> due today</span>
+          </div>
+          <button className="btn" onClick={load}>Refresh</button>
+        </div>
+      </header>
+      {err && (/address|inkflow/i.test(err)
+        ? <div className="notice-bar"><span>{err}</span>{goSettings && <button className="btn small" onClick={goSettings}>Open Settings</button>}</div>
+        : <div className="notice-bar bad"><span>{err}</span><button className="btn small" onClick={load}>Try again</button></div>)}
       {orders === null && <div className="muted">Loading orders from InkFlow…</div>}
       <div className="today-lanes">
         {LANES.map((lane) => {
@@ -60,7 +72,7 @@ export default function Today({ jobs = [], devices = [], openIn }) {
                 <b>{lane.title}</b>
                 <span className="muted small">{mine.length} to do{w.length ? ` · ${w.length} in the queue` : ''}</span>
               </div>
-              {!mine.length && <div className="muted small today-empty">Nothing waiting.</div>}
+              {!mine.length && <div className="muted small today-empty">Nothing to make here.</div>}
               {mine.map((x, i) => (
                 <div key={`${x.o.id}:${x.it.id}`} className={`today-card t-${x.when}`}>
                   <div className="today-card-top">

@@ -128,6 +128,15 @@ contextBridge.exposeInMainWorld('inksign', {
     send: (deviceId, src, opts, job) => ipcRenderer.invoke('press:send', deviceId, src, opts, job),
     save: (src, opts, name) => ipcRenderer.invoke('press:save', src, opts, name),
     toServer: (src, props, job) => ipcRenderer.invoke('press:toServer', src, props, job),
+    plan: (spec, sheets, rates) => ipcRenderer.invoke('press:plan', spec, sheets, rates),
+    checkFile: (src, spec) => ipcRenderer.invoke('press:checkFile', src, spec),
+  },
+  ai: {
+    state: () => ipcRenderer.invoke('ai:state'),
+    setKey: (key) => ipcRenderer.invoke('ai:setKey', key),
+    test: () => ipcRenderer.invoke('ai:test'),
+    parseSpecs: (text, ctx) => ipcRenderer.invoke('ai:parseSpecs', text, ctx),
+    checkArt: (images, facts) => ipcRenderer.invoke('ai:checkArt', images, facts),
   },
   printcut: {
     openImages: () => ipcRenderer.invoke('files:openImages'),

@@ -9,6 +9,10 @@ const controllers = new Map(); // job id -> { aborted } for the job being sent
 const WAITING = (s) => s === 'queued' || s === 'held';
 const FINISHED = (s) => s === 'done' || s === 'warning' || s === 'error' || s === 'cancelled';
 const orderOf = (j) => (Number.isFinite(j.order) ? j.order : j.createdAt);
+// Place in line for a new job: always after the last one added, even when several arrive in the same
+// millisecond (a random fraction could put a batch out of order)
+let lastOrder = 0;
+const nextOrder = () => (lastOrder = Math.max(Date.now(), lastOrder + 0.001));
 
 function init(s, d, onUpdate, onFinished) {
   store = s; drivers = d; notify = onUpdate; if (onFinished) onDone = onFinished;
@@ -54,7 +58,7 @@ function add({ deviceId, action, filePath, name, copies, options, hold, holdMess
     id: store.newId(), deviceId, deviceName: device.name, action, filePath: filePath || null, copies: copies || null, options: options || null, usage: usage || null, inkflow: inkflow || null, meta: meta || null, user: user || (getUser ? getUser() : null),
     name: name || (action === 'test' ? 'Test job' : require('path').basename(filePath || 'job')),
     status: hold ? 'held' : 'queued', message: hold ? (holdMessage || 'Held — press Release to print') : 'Waiting', createdAt: Date.now(), updatedAt: Date.now(),
-    order: Date.now() + Math.random() / 1000, progress: null, thumb: null, info: { setup: describe(device, options) },
+    order: nextOrder(), progress: null, thumb: null, info: { setup: describe(device, options) },
   };
   store.saveJobs([...store.getJobs(), job]);
   notify(job);
@@ -197,6 +201,7 @@ function move(id, where) {
   else if (where === 'down') to = i + 1;
   else if (where === 'top') to = 0;
   else if (where === 'bottom') to = list.length - 1;
+  else if (Number.isInteger(where)) to = where; // dragged to a place in the line (0 = first)
   to = Math.max(0, Math.min(list.length - 1, to));
   if (to === i) return false;
   list.splice(i, 1);

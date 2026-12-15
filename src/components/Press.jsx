@@ -8,6 +8,7 @@ import { renderPages, b64ToBytes } from '../lib/pdfRender.js';
 import { enhanceImage } from '../lib/enhance.js';
 import { DEFAULT_PRODUCTS, listPrice, parsePrices, pricesText, xeroxQuote } from '../lib/pressProducts.js';
 import QuoteDialog from './QuoteDialog.jsx';
+import AutoImpose from './AutoImpose.jsx';
 
 const api = window.inksign;
 const SHEETS = { Letter: [8.5, 11], Legal: [8.5, 14], Tabloid: [11, 17], '12 x 18': [12, 18], '13 x 19': [13, 19] };
@@ -293,6 +294,27 @@ export default function Press({ devices, onJobsSent, incoming, onServerSent }) {
     color: { mode: color, grayK, richBlack }, finishing: { staple: mode === 'booklet' ? 'None' : staple, fold: mode === 'booklet' ? fold : 'None', punch },
   });
   const [problems, setProblems] = useState([]);
+  // Auto-impose: the sheets to try (the server's paper catalog, or the plain sheet sizes) and applying a layout
+  const [autoOpen, setAutoOpen] = useState(false);
+  const autoSheets = useMemo(() => {
+    if (server) {
+      return server.catalog.map((c) => {
+        const sz = server.caps.sizes.find((x) => x.key === c.size);
+        const [w, h] = c.size === 'Custom' ? [Number(c.customW) || 0, Number(c.customH) || 0] : sz ? [sz.w / 72, sz.h / 72] : [0, 0];
+        return { id: c.id, name: c.name, w, h, costPerSheet: Number(c.costPerSheet) || 0, gsm: Number(c.weightGsm) || 0, type: c.type || '' };
+      }).filter((x) => x.w > 0 && x.h > 0);
+    }
+    return Object.entries(SHEETS).map(([k, [w, h]]) => ({ id: k, name: k, w, h, costPerSheet: 0 }));
+  }, [server]);
+  const useAuto = (o) => {
+    setMode('repeat');
+    if (server) setPaperId(o.sheetId); else setSheetName(o.sheetId);
+    setBleedIn(o.bleed); setGapIn(o.gutter === 'butt' ? 0 : ''); setAllowRotate(true); setCropMarks(true);
+    setQty(o.qty); setDuplex(o.sides === 2); setColor(o.color === 'gray' ? 'gray' : 'color');
+    if (src && src.ext !== 'pdf') { setImgW(o.trimW); setImgH(o.trimH); }
+    setAutoOpen(false);
+    setMsg(`Auto-impose: ${o.perSheet} up on ${o.sheetName}, ${o.sheets} sheets for ${o.qty.toLocaleString()}.`);
+  };
   useEffect(() => {
     if (!server || !paperId) { setProblems([]); return; }
     const t = setTimeout(() => api.server.check(serverProps()).then(setProblems).catch(() => setProblems([])), 250);
@@ -338,6 +360,7 @@ export default function Press({ devices, onJobsSent, incoming, onServerSent }) {
           </div>
           <button className="btn btn-primary wide" onClick={open}>Open PDF or image…</button>
           {src && <div className="muted small">{src.name}.{src.ext} · {srcInfo?.pages} page{srcInfo?.pages > 1 ? 's' : ''}</div>}
+          <button className="btn wide ai-btn" disabled={!src} onClick={() => setAutoOpen(true)} title={src ? 'Find the best paper and layout for this job' : 'Open a file first'}>✨ Auto-impose…</button>
           {srcInfo && <div className="thumbs">{srcInfo.thumbs.map((t, i) => <img key={i} src={t} alt="" />)}</div>}
           {src && src.ext !== 'pdf' && (<>
             <div className="mini-row">
@@ -551,6 +574,8 @@ export default function Press({ devices, onJobsSent, incoming, onServerSent }) {
           </div>
         </div>
         {msg && <div className="studio-msg">{msg}</div>}
+        {autoOpen && src && <AutoImpose source={source || src} currentPaper={server ? paperId : sheetName} srcInfo={srcInfo} sheets={autoSheets} rates={xc?.clicks || {}} product={product} startQty={qty} startBleed={bleedIn}
+          catalog={server?.catalog || []} products={products} onUse={useAuto} onClose={() => setAutoOpen(false)} />}
         {quoting && <QuoteDialog lines={quoteLines()} defaultName={name || product?.name || ''} makeProof={async () => ({ kind: 'press', name: `${name || 'Press job'} proof.pdf`, note: 'Imposed print sheet from InkSign', payload: { src: await withColor(source), opts } })} onClose={() => setQuoting(false)} />}
         {editProducts && <ProductsDialog products={products} onClose={() => setEditProducts(false)} onSave={async (list) => {
           try { setXc(await api.server.x('save', { products: list })); setEditProducts(false); setMsg('Products saved for every shop PC.'); }

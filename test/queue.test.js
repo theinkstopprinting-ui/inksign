@@ -48,6 +48,13 @@ test('queue: reorder waiting jobs, move one to the other cutter, reprint, cancel
   assert.ok(queue.move(jc.id, 'top'));
   assert.ok(queue.move(ja.id, 'down'));
   assert.equal(queue.move(jc.id, 'up'), false, 'already first');
+  // dragged to a place in the line: second of three, then past the end (= last)
+  const ids = () => store.getJobs().filter((j) => j.status === 'queued' && j.deviceId === ja.deviceId).sort((x, y) => x.order - y.order).map((j) => j.id);
+  const before = ids();
+  assert.ok(queue.move(before[0], 1));
+  assert.deepStrictEqual(ids(), [before[1], before[0], before[2]]);
+  assert.ok(queue.move(before[1], 99));
+  assert.deepStrictEqual(ids(), [before[0], before[2], before[1]]);
   // "b" goes to the other cutter
   queue.reassign(jb.id, t.id);
   assert.equal(job(jb.id).deviceName, t.name);

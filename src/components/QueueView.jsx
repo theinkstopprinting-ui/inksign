@@ -51,6 +51,9 @@ function Thumb({ job, kind, big }) {
   );
 }
 
+// The job being dragged (dragover can't read the drag data, so it's kept here)
+let dragging = null;
+
 const run = (fn, onErr) => async (...a) => { try { await fn(...a); } catch (e) { onErr(e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')); } };
 
 function NowCard({ job, device, onErr }) {
@@ -75,10 +78,18 @@ function NowCard({ job, device, onErr }) {
   );
 }
 
-function WaitCard({ job, index, count, device, targets, paused, onErr }) {
+function WaitCard({ job, index, count, device, targets, paused, onErr, onDropHere }) {
+  const [over, setOver] = useState(false);
+  const canDrop = () => dragging && dragging.id !== job.id && dragging.driver === device?.driver;
   return (
-    <div className={`q-card panel ${job.status === 'held' ? 'held' : ''}`}>
-      <div className="q-pos">{index + 1}</div>
+    <div className={`q-card panel ${job.status === 'held' ? 'held' : ''} ${over ? 'drop-before' : ''}`}
+      draggable onDragStart={(e) => { dragging = { id: job.id, deviceId: job.deviceId, driver: device?.driver }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', job.name); e.currentTarget.classList.add('dragging'); }}
+      onDragEnd={(e) => { dragging = null; e.currentTarget.classList.remove('dragging'); }}
+      onDragOver={(e) => { if (canDrop()) { e.preventDefault(); e.stopPropagation(); setOver(true); } }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => { e.preventDefault(); e.stopPropagation(); setOver(false); if (canDrop()) onDropHere(dragging, index); }}
+      title="Drag to change the order, or onto another machine of the same kind">
+      <div className="q-pos"><span className="q-grip" aria-hidden>⠿</span>{index + 1}</div>
       <Thumb job={job} kind={device?.kind} />
       <div className="q-card-main">
         <div className="q-name" title={job.name}>{job.name}</div>
@@ -196,9 +207,20 @@ function Lane({ device, name, jobs, devices, status, live, reload, onErr, wide }
   const text = live ? live.text : status?.message || '';
   const wake = run(async () => { setWaking(true); try { await api.print.wake(device.id); } finally { setWaking(false); } }, onErr);
   const idle = !jobs.length && !paused && !wide && !(device?.kind === 'cutter' && String(device.config?.regCommands || '').trim());
+  const [over, setOver] = useState(false);
+  // a job dropped here: same machine → that place in line; another machine of the same kind → moved here
+  const dropHere = run(async (d, index) => {
+    if (!device || !d) return;
+    if (d.deviceId !== device.id) await api.jobs.reassign(d.id, device.id);
+    if (Number.isInteger(index)) await api.jobs.move(d.id, index);
+    reload();
+  }, onErr);
+  const laneDrop = { onDragOver: (e) => { if (dragging && device && dragging.driver === device.driver && dragging.deviceId !== device.id) { e.preventDefault(); setOver(true); } },
+    onDragLeave: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOver(false); },
+    onDrop: (e) => { e.preventDefault(); setOver(false); if (dragging) dropHere(dragging, null); } };
 
   return (
-    <section className={`q-lane panel ${wide ? 'wide' : ''} ${idle ? 'idle' : ''}`}>
+    <section className={`q-lane panel ${wide ? 'wide' : ''} ${idle ? 'idle' : ''} ${over ? 'drop-lane' : ''}`} {...laneDrop}>
       <header className="q-lane-head">
         <span className={`q-dot ${state}`} />
         <div className="q-lane-title">
@@ -227,7 +249,7 @@ function Lane({ device, name, jobs, devices, status, live, reload, onErr, wide }
         <span>Waiting</span><span className="q-count">{waiting.length}</span>
       </div>
       {waiting.length ? waiting.map((j, i) => (
-        <WaitCard key={j.id} job={j} index={i} count={waiting.length} device={device} targets={targets} paused={paused} onErr={onErr} />
+        <WaitCard key={j.id} job={j} index={i} count={waiting.length} device={device} targets={targets} paused={paused} onErr={onErr} onDropHere={dropHere} />
       )) : <div className="q-none">{sending.length ? 'Nothing else waiting.' : 'Nothing waiting — send a job from Design, Print or the cut tools.'}</div>}
 
       {finished.length > 0 && (
@@ -280,6 +302,19 @@ export default function QueueView({ jobs, devices = [], statuses = {}, reload })
   const counts = (l) => l.jobs.filter((j) => j.status === 'sending' || WAITING(j.status)).length;
   const shown = pick === 'all' ? lanes : lanes.filter((l) => l.id === pick);
   const anyFinished = jobs.some((j) => FINISHED(j.status));
+  // machines with nothing to show go in one compact row under the busy ones
+  const quiet = (l) => !l.jobs.length && !l.device?.state?.paused && !(l.device?.kind === 'cutter' && String(l.device.config?.regCommands || '').trim());
+  const busy = pick === 'all' ? shown.filter((l) => !quiet(l)) : shown;
+  const idle = pick === 'all' ? shown.filter(quiet) : [];
+  const dayStart = new Date().setHours(0, 0, 0, 0);
+  const n = {
+    sending: jobs.filter((j) => j.status === 'sending').length,
+    waiting: jobs.filter((j) => j.status === 'queued').length,
+    held: jobs.filter((j) => j.status === 'held').length,
+    failed: jobs.filter((j) => j.status === 'error' && (j.finishedAt || j.updatedAt) >= dayStart).length,
+    done: jobs.filter((j) => j.status === 'done' && (j.finishedAt || j.updatedAt) >= dayStart).length,
+  };
+  const dot = (id) => live[id]?.state || (statuses[id]?.state === 'ok' ? 'ok' : statuses[id]?.state === 'error' ? 'offline' : statuses[id]?.state || '');
 
   return (
     <div className="q-page">
@@ -288,7 +323,16 @@ export default function QueueView({ jobs, devices = [], statuses = {}, reload })
           <h1>Job queue</h1>
           <p className="muted">Each machine runs its own line of jobs — one at a time per machine, all machines at once.</p>
         </div>
-        <button className="btn" disabled={!anyFinished} onClick={run(async () => { await api.jobs.clearFinished(); reload(); }, setErr)}>Clear all finished</button>
+        <div className="row">
+          <div className="stat-pills">
+            <span className={`stat-pill ${n.sending ? 'ok' : ''}`}><b>{n.sending}</b> sending</span>
+            <span className="stat-pill"><b>{n.waiting}</b> waiting</span>
+            {n.held > 0 && <span className="stat-pill warn"><b>{n.held}</b> held</span>}
+            {n.failed > 0 && <span className="stat-pill bad"><b>{n.failed}</b> failed today</span>}
+            <span className="stat-pill"><b>{n.done}</b> done today</span>
+          </div>
+          <button className="btn" disabled={!anyFinished} onClick={run(async () => { await api.jobs.clearFinished(); reload(); }, setErr)}>Clear all finished</button>
+        </div>
       </header>
 
       {lanes.length > 1 && (
@@ -305,12 +349,28 @@ export default function QueueView({ jobs, devices = [], statuses = {}, reload })
       {err && <div className="q-err">{err}</div>}
       {!lanes.length && <div className="empty">No machines yet. Add your printers and cutters on the Devices page.</div>}
 
-      <div className={`q-lanes ${shown.length === 1 ? 'single' : ''}`}>
-        {shown.map((l) => (
+      {pick === 'all' && !busy.length && lanes.length > 0 && <div className="empty">Nothing waiting or printing. Send a job from Design &amp; Cut, Press or a cut tool and it shows up here.</div>}
+      <div className={`q-lanes ${busy.length === 1 ? 'single' : ''}`}>
+        {busy.map((l) => (
           <Lane key={l.id} device={l.device} name={l.name} jobs={l.jobs} devices={devices} status={statuses[l.id]} live={live[l.id]}
-            reload={reload} onErr={setErr} wide={shown.length === 1} />
+            reload={reload} onErr={setErr} wide={busy.length === 1} />
         ))}
       </div>
+      {idle.length > 0 && (
+        <div className="q-idle-row">
+          <div className="section-title">Ready, nothing waiting</div>
+          <div className="q-idle-chips">
+            {idle.map((l) => (
+              <button key={l.id} className="q-idle-chip panel" onClick={() => setPick(l.id)} title={statuses[l.id]?.message || ''}>
+                <span className={`q-dot ${dot(l.id)}`} />
+                <Icon name={l.device?.kind === 'cutter' ? 'cutter' : 'print'} size={15} />
+                <span className="q-idle-name">{l.name}</span>
+                <span className="q-idle-st">{LIVE_TEXT[dot(l.id)] || statuses[l.id]?.message || ''}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

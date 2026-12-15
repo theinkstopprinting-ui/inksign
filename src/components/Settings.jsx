@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import ShopSettings from './ShopSettings.jsx';
+import AiCard from './AiCard.jsx';
 import BackupCard from './BackupCard.jsx';
 import AppearanceCard from './AppearanceCard.jsx';
 
@@ -105,6 +106,7 @@ export default function Settings({ devices, onUsersChanged }) {
 
       <ShopSettings s={s} setS={setS} onUsersChanged={onUsersChanged} />
 
+      <AiCard />
       <BackupCard />
 
       <section className="card">

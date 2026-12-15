@@ -66,16 +66,22 @@ export default function DevicesView({ catalog, devices, reload, jobs, onJobsSent
                     <div className="card-msg small">{st?.message || '…'}</div>
                     {lj && <div className={`card-last small st-${lj.status}`}>Last job: {lj.name} — {lj.status}</div>}
                     <div className="card-actions">
-                      <button className="btn" disabled={st?.state === 'setup'}
-                        onClick={async () => { await api.jobs.sendTest(d.id); onJobsSent(); }}>
-                        {kind === 'cutter' ? 'Test cut' : 'Test print'}
-                      </button>
-                      <button className="btn" disabled={st?.state === 'setup'}
-                        onClick={async () => { const r = await api.jobs.sendFile(d.id); if (r.length) onJobsSent(); }}>
-                        Send file…
-                      </button>
-                      {kind === 'cutter' && <button className="btn ghost" onClick={() => setControlId(controlId === d.id ? null : d.id)}>{controlId === d.id ? 'Hide controls' : 'Controls'}</button>}
-                      {owner && <button className="btn ghost" onClick={() => setEditing(d)}>Settings</button>}
+                      {st?.state === 'setup' ? (
+                        // not set up yet: the one useful thing is to finish the setup
+                        owner ? <button className="btn btn-primary" onClick={() => setEditing(d)}>Finish setup…</button>
+                          : <span className="muted small">An owner needs to finish setting this up.</span>
+                      ) : (<>
+                        <button className="btn"
+                          onClick={async () => { await api.jobs.sendTest(d.id); onJobsSent(); }}>
+                          {kind === 'cutter' ? 'Test cut' : 'Test print'}
+                        </button>
+                        <button className="btn"
+                          onClick={async () => { const r = await api.jobs.sendFile(d.id); if (r.length) onJobsSent(); }}>
+                          Send file…
+                        </button>
+                        {kind === 'cutter' && <button className="btn ghost" onClick={() => setControlId(controlId === d.id ? null : d.id)}>{controlId === d.id ? 'Hide controls' : 'Controls'}</button>}
+                        {owner && <button className="btn ghost" onClick={() => setEditing(d)}>Settings</button>}
+                      </>)}
                     </div>
                     {controlId === d.id && <CutterControl cutter={d} jobs={jobs} />}
                   </div>

@@ -48,7 +48,7 @@ const NAV = [
 ];
 const LABEL = Object.fromEntries(NAV.flatMap((g) => g.items.map(([id, label, , help]) => [id, { label, help }])));
 
-const FULL = ['design', 'press', 'mockup', 'today'];
+const FULL = ['design', 'press', 'mockup'];
 const NARROW_KEY = 'inksign.navNarrow';
 
 export default function App() {
@@ -189,7 +189,7 @@ export default function App() {
         <div style={{ display: tab === 'design' ? 'contents' : 'none' }}><Design devices={devices} jobs={jobs} active={tab === 'design'} onJobsSent={() => {}} incoming={incoming} go={setTab} onDevicesChanged={reloadDevices} /></div>
         <div style={{ display: tab === 'press' ? 'contents' : 'none' }}><Press devices={devices} incoming={incoming} onJobsSent={() => setTab('queue')} onServerSent={() => setTab('server')} /></div>
         <div style={{ display: tab === 'mockup' ? 'contents' : 'none' }}><Mockup /></div>
-        {tab === 'today' && <Today jobs={jobs} devices={devices} openIn={openIn} />}
+        {tab === 'today' && <Today jobs={jobs} devices={devices} openIn={openIn} goSettings={() => setTab('settings')} />}
         {tab === 'orders' && <Orders openIn={openIn} focusOrder={focusOrder} goSettings={() => setTab('settings')} />}
         {tab === 'devices' && (
           <DevicesView catalog={catalog} devices={devices} reload={reloadDevices} jobs={jobs}

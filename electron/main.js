@@ -719,6 +719,26 @@ function registerIpc() {
     if (src.cmyk) return { cmyk: { w: src.cmyk.w, h: src.cmyk.h, bytes: Buffer.from(src.cmyk.base64, 'base64') }, trimW: (src.widthIn || 3.5) * 72, trimH: (src.heightIn || 2) * 72 };
     return { image: { bytes, png: src.ext === 'png' }, trimW: (src.widthIn || 3.5) * 72, trimH: (src.heightIn || 2) * 72 };
   };
+  // Auto-impose: rank layouts on every catalog paper (plain maths), check the file, and the optional AI helper
+  ipcMain.handle('press:plan', (_e, spec, sheets, rates) => require('./lib/autoImpose').plan(spec, sheets, rates));
+  ipcMain.handle('press:checkFile', async (_e, src, spec) => {
+    let pageW, pageH, pages = 1;
+    if (src.ext === 'pdf') {
+      const d = await PDFDocument.load(Buffer.from(src.base64, 'base64'), { ignoreEncryption: true });
+      const p = d.getPage(0); const cb = p.getCropBox(); const turned = [90, 270].includes(((p.getRotation().angle % 360) + 360) % 360);
+      [pageW, pageH] = turned ? [cb.height / 72, cb.width / 72] : [cb.width / 72, cb.height / 72];
+      pages = d.getPageCount();
+    } else { pageW = Number(src.widthIn) || 0; pageH = Number(src.heightIn) || 0; }
+    return { pageW, pageH, pages, checks: require('./lib/autoImpose').checkFile({ pageW, pageH, pages }, spec) };
+  });
+  const ai = require('./ai');
+  ai.init({ dir: app.getPath('userData'), safeStorage: require('electron').safeStorage });
+  ipcMain.handle('ai:state', () => ai.state());
+  ipcMain.handle('ai:setKey', (_e, key) => { shop.requireOwner(); return ai.setKey(key); });
+  ipcMain.handle('ai:test', () => ai.test());
+  ipcMain.handle('ai:parseSpecs', (_e, text, ctx) => ai.parseSpecs(text, ctx));
+  ipcMain.handle('ai:checkArt', (_e, images, facts) => ai.checkArt(images, facts));
+
   ipcMain.handle('press:impose', async (_e, src, opts) => {
     const r = await impose(pressSource(src), opts);
     return { info: r.info, base64: r.pdf.toString('base64') };

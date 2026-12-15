@@ -12,7 +12,8 @@
     "dist": "node scripts/build-win.js",
     "dist:portable": "vite build && electron-builder --win portable",
     "dist:win": "node scripts/build-win.js",
-    "verify:installer": "node scripts/verify-installer.js"
+    "verify:installer": "node scripts/verify-installer.js",
+    "test:screens": "vite build && node scripts/ui-screens.js"
   },
   "build": {
     "appId": "com.theinkstop.inksign",
@@ -80,6 +81,7 @@
     "electron-builder": "^26.15.3",
     "opentype.js": "^2.0.0",
     "pdfjs-dist": "^6.4.299",
+    "playwright-core": "^1.63.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "svgpath": "^2.6.0",
