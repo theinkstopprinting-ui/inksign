@@ -49,7 +49,12 @@ export default function HpProfileMaker({ devices, owner = true, deviceId: startD
     if (!dev) return;
     api.print.fieldOptions(dev.id, 'hpMedia').then((m) => { setMedia(m); setMediaId((id) => (m.some((x) => x.value === id) ? id : dev.config.mediaId || m[0]?.value || '')); }).catch(() => setMedia([]));
     // what's loaded right now — profile the roll that's in the printer
-    api.print.printerState(dev.id).then((st) => { setLoaded(st); if (st.mediaMatch && !startMedia) setMediaId(st.mediaMatch.id); }).catch(() => setLoaded(null));
+    api.print.printerState(dev.id).then(async (st) => {
+      setLoaded(st);
+      // reading the printer also picks up presets made on its front panel — refresh the list, then pick the loaded one
+      if (st.mediaMatch) await api.print.fieldOptions(dev.id, 'hpMedia').then(setMedia).catch(() => {});
+      if (st.mediaMatch && !startMedia) setMediaId(st.mediaMatch.id);
+    }).catch(() => setLoaded(null));
   }, [deviceId]);
   useEffect(() => {
     if (!dev || !mediaId) return;
@@ -61,7 +66,7 @@ export default function HpProfileMaker({ devices, owner = true, deviceId: startD
   }, [mediaId, deviceId]);
   const mediaName = media.find((m) => m.value === mediaId)?.label || '';
   const modeName = modes.find((m) => m.value === modeKey)?.label || '';
-  useEffect(() => { setName(dev ? `${/115/.test(dev.config.model || '') ? 'HP Latex 115' : 'HP Latex 335'} – ${mediaName.replace(/ \(shop preset\)$/, '')} ${modeName}`.trim() : ''); }, [deviceId, mediaName, modeName]);
+  useEffect(() => { setName(dev ? `${/115/.test(dev.config.model || '') ? 'HP Latex 115' : 'HP Latex 335'} – ${mediaName.replace(/ \((shop preset|made on the printer)\)$/, '')} ${modeName}`.trim() : ''); }, [deviceId, mediaName, modeName]);
   const top = topups.find((t) => t.id === topId);
   const getPatches = (kind, n) => api.hpProfiling.patches(kind, n);
 
@@ -106,6 +111,15 @@ export default function HpProfileMaker({ devices, owner = true, deviceId: startD
               <label className="mini-field"><span>Print mode</span>
                 <select value={modeKey} onChange={(e) => setModeKey(e.target.value)}>{modes.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}</select>
               </label>
+            </div>
+            <div className="help row">
+              <button type="button" className="btn small" disabled={!!busy} onClick={() => go('presets', async () => {
+                const r = await api.print.refreshHpMedia(deviceId);
+                const m = await api.print.fieldOptions(deviceId, 'hpMedia');
+                setMedia(m);
+                setMsg(`Read ${r.count} presets from the printer${r.custom.length ? ` — yours: ${r.custom.join(', ')}` : ''}.`);
+              })}>{busy === 'presets' ? 'Reading…' : '↻ Get presets from the printer'}</button>
+              <span>Made a new preset on the printer's screen? It shows up here — the loaded one is picked for you.</span>
             </div>
             {loaded?.media && <div className="help">Loaded now: {loaded.media.mediaType} ({(loaded.media.widthMm / 25.4).toFixed(2)}″).{loaded.alerts?.some((a) => a.current && a.severity === 'Error') ? ` ⚠ The printer reports: ${loaded.alerts.filter((a) => a.current && a.severity === 'Error').map((a) => a.text).join('; ')} — fix that first or the chart will be off.` : ` Printer: ${loaded.statusText || 'ready'}.`}</div>}
             <div className="row">

@@ -47,7 +47,10 @@ function createWindow() {
 function registerIpc() {
   ipcMain.handle('catalog', () => drivers.catalog());
   ipcMain.handle('devices:list', () => store.getDevices());
-  ipcMain.handle('devices:fieldOptions', (_e, driverId, key, cfg) => drivers.fieldOptions(driverId, key, cfg));
+  ipcMain.handle('devices:fieldOptions', async (_e, driverId, key, cfg) => {
+    if (driverId === 'hp-latex' && key === 'hpMedia' && cfg?.host) await require('./lib/hpMedia').refreshPrinterMedia(cfg.host);
+    return drivers.fieldOptions(driverId, key, cfg);
+  });
   ipcMain.handle('devices:action', async (_e, driverId, actionId, cfg, deviceName) => {
     const r = await drivers.action(driverId, actionId, cfg, { deviceName });
     if (r && r.file) shell.showItemInFolder(r.file);
@@ -478,10 +481,19 @@ function registerIpc() {
     if (!d || d.driver !== 'hp-latex' || !d.config.host) throw new Error('Only the HP Latex can be woken from here');
     return require('./lib/hpStatus').wakeAndWait(d.config.host);
   });
-  ipcMain.handle('print:fieldOptions', (_e, deviceId, key, patch) => {
+  ipcMain.handle('print:fieldOptions', async (_e, deviceId, key, patch) => {
     const d = store.getDevice(deviceId);
     if (!d) return [];
+    // the HP media list: ask the printer for its presets first, so ones made on the printer appear
+    if (d.driver === 'hp-latex' && key === 'hpMedia' && d.config.host) await require('./lib/hpMedia').refreshPrinterMedia(d.config.host);
     return drivers.fieldOptions(d.driver, key, { ...d.config, ...(patch || {}) });
+  });
+  ipcMain.handle('print:refreshHpMedia', async (_e, deviceId) => {
+    const d = store.getDevice(deviceId);
+    if (!d || d.driver !== 'hp-latex' || !d.config.host) throw new Error('Only an HP Latex printer has media presets to read');
+    const r = await require('./lib/hpMedia').refreshPrinterMedia(d.config.host, { maxAgeMs: 0, timeoutMs: 8000 });
+    if (!r || Date.now() - r.at > 15000) throw new Error(`Couldn't read the presets from ${d.name} — is it switched on and awake? (Wake it from the print window, then try again.)`);
+    return { count: r.list.length, custom: r.list.filter((m) => !/^\d+$/.test(m.id)).map((m) => m.name) };
   });
   // The final print PDF a job sends: the artwork, laid out on the roll for roll printers
   const buildPrintPdf = async (d, source, layout, job) => {
@@ -763,6 +775,7 @@ function registerIpc() {
   });
   const ai = require('./ai');
   ai.init({ dir: app.getPath('userData'), safeStorage: require('electron').safeStorage });
+  require('./lib/hpMedia').init({ dir: app.getPath('userData') });
   ipcMain.handle('ai:state', () => ai.state());
   ipcMain.handle('ai:setKey', (_e, key) => { shop.requireOwner(); return ai.setKey(key); });
   ipcMain.handle('ai:test', () => ai.test());

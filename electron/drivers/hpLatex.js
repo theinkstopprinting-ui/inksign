@@ -15,7 +15,7 @@ const fields = [
     options: Object.entries(R.MODELS).map(([value, m]) => ({ value, label: `${m.name} (up to ${m.maxWidthIn}")` })) },
   { key: 'rollWidthIn', label: 'Roll width (in)', type: 'number', default: 64, help: 'The width of the roll you normally load. Jobs wider than this are refused.' },
   { key: 'mediaId', label: 'Media', type: 'dynselect', optionsFrom: 'hpMedia', default: '150100', section: 'Media & quality (same choices as on the printer and in Flexi)',
-    help: 'The printer\'s media preset — sets heat, vacuum and tension. The shop\'s own presets show up when Flexi is installed on this PC.' },
+    help: 'The printer\'s media preset — sets heat, vacuum and tension. Presets you make on the printer\'s own screen show up here too — InkSign reads the list from the printer.' },
   { key: 'modeKey', label: 'Print mode', type: 'dynselect', optionsFrom: 'hpMode', default: '',
     help: 'More passes = better quality, slower. Ink % is the ink density.' },
   { key: 'icc', label: 'Color profile', type: 'dynselect', optionsFrom: 'hpProfile', default: 'auto',
@@ -77,7 +77,7 @@ function resolve(cfg, opt = {}) {
 function fieldOptions(key, cfg = {}) {
   const model = R.MODELS[cfg.model] ? cfg.model : 'hp-latex-335';
   if (key === 'hpMedia') {
-    return M.listMedia(cfg.host).map((m) => ({ value: m.id, label: `${m.name}${m.custom ? ' (shop preset)' : ''}`, group: m.custom ? 'Your presets' : 'HP presets' }));
+    return M.listMedia(cfg.host).map((m) => ({ value: m.id, label: `${m.name}${m.fromPrinter ? ' (made on the printer)' : m.custom ? ' (shop preset)' : ''}`, group: m.custom ? 'Your presets' : 'HP presets' }));
   }
   if (key === 'hpMode') {
     const media = M.findMedia(M.listMedia(cfg.host), cfg.mediaId);

@@ -226,6 +226,7 @@ contextBridge.exposeInMainWorld('inksign', {
     printerState: (deviceId) => ipcRenderer.invoke('print:printerState', deviceId),
     wake: (deviceId) => ipcRenderer.invoke('print:wake', deviceId),
     fieldOptions: (deviceId, key, patch) => ipcRenderer.invoke('print:fieldOptions', deviceId, key, patch),
+    refreshHpMedia: (deviceId) => ipcRenderer.invoke('print:refreshHpMedia', deviceId),
     send: (deviceId, source, layout, job) => ipcRenderer.invoke('print:send', deviceId, source, layout, job),
     ripPreview: (deviceId, source, layout, job) => ipcRenderer.invoke('print:ripPreview', deviceId, source, layout, job),
   },

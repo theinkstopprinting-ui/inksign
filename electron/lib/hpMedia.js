@@ -61,14 +61,82 @@ function flexiMedia(printerHost) {
   return out;
 }
 
-/** Media for this printer: Flexi's list when Flexi is on this PC, else InkSign's bundled HP presets */
+// ---- The printer's own preset list (read from the printer: /DevMgmt/MediaHandlingCap.xml) ----
+// Kept in memory and in a small file, so presets made on the printer's front panel appear in InkSign
+// even without Flexi, and stay listed when the printer is asleep.
+let cacheDir = null;
+const printerLists = new Map(); // host → { at, list: [{ id, name }] }
+function init({ dir } = {}) { cacheDir = dir || null; }
+const hostKey = (h) => String(h || '').trim().toLowerCase();
+const cacheFile = (h) => (cacheDir ? path.join(cacheDir, `hp-media-${hostKey(h).replace(/[^a-z0-9]+/g, '_')}.json`) : null);
+function setPrinterMedia(host, list) {
+  if (!host || !Array.isArray(list) || !list.length) return;
+  const entry = { at: Date.now(), list: list.map((m) => ({ id: String(m.id), name: String(m.name) })) };
+  printerLists.set(hostKey(host), entry);
+  const f = cacheFile(host);
+  if (f) { try { fs.writeFileSync(f, JSON.stringify(entry)); } catch { /* not important */ } }
+}
+function printerMedia(host) {
+  const k = hostKey(host);
+  if (!k) return null;
+  if (!printerLists.has(k)) {
+    const f = cacheFile(host);
+    try { if (f && fs.existsSync(f)) printerLists.set(k, JSON.parse(fs.readFileSync(f, 'utf8'))); } catch { /* ignore */ }
+  }
+  return printerLists.get(k) || null;
+}
+/** Refresh the printer's list if it's older than maxAgeMs (quietly — the printer may be asleep or off) */
+async function refreshPrinterMedia(host, { maxAgeMs = 60000, timeoutMs = 4000 } = {}) {
+  if (!host) return null;
+  const cur = printerMedia(host);
+  if (cur && Date.now() - cur.at < maxAgeMs) return cur;
+  try {
+    const list = await require('./hpStatus').mediaList(host, { timeoutMs });
+    if (list.length) setPrinterMedia(host, list);
+  } catch { /* asleep or unreachable: keep what we had */ }
+  return printerMedia(host);
+}
+
+// A preset made on the printer is a copy of one of HP's — it has the same print modes. Pick the
+// HP preset it was most likely made from by its name (paper, banner, mesh, textile, film…).
+const PARENTS = [
+  [/backlit|back.?lit/i, '150110'], [/perf|window|one.?view/i, '150203'], [/static\s*cling|cling/i, '150100'],
+  [/photo|gloss.*paper|satin.*paper|paper.*(gloss|satin)/i, '200210'], [/wall\s*paper|wallcover/i, '200200'],
+  [/paper|poster|bond|billboard/i, '200101'], [/canvas/i, '350206'], [/textile|fabric|flag/i, '350101'],
+  [/mesh|scrim/i, '100200'], [/banner/i, '100100'], [/tyvek|polyprop|synthetic|\bpp\b|\bpe\b|hdpe/i, '250100'],
+  [/film|pet|polyester|clear/i, '300100'], [/vinyl|adhesive|wrap|cast|calendered|reflective/i, '150100'],
+];
+function parentFor(name) {
+  for (const [re, id] of PARENTS) if (re.test(name)) return id;
+  return '150100';
+}
+
+/** Media for this printer: the printer's own list (when InkSign has read it), Flexi's details when Flexi
+ *  is on this PC, and InkSign's bundled HP presets for everything else */
 function listMedia(printerHost) {
   const fromFlexi = flexiMedia(printerHost);
   const base = BUNDLED.media.map((m) => ({ id: m.id, name: m.name, category: m.category, modes: m.modes.map(toMode), custom: false }));
-  if (!fromFlexi.length) return base;
-  const ids = new Set(fromFlexi.map((m) => m.id));
-  return [...fromFlexi, ...base.filter((m) => !ids.has(m.id))].sort((a, b) => (a.custom === b.custom ? a.name.localeCompare(b.name) : a.custom ? -1 : 1));
+  const byId = new Map(base.map((m) => [m.id, m]));
+  for (const m of fromFlexi) byId.set(m.id, m);
+  const pm = printerMedia(printerHost);
+  if (pm) {
+    for (const p of pm.list) {
+      const have = byId.get(p.id);
+      if (have) { if (have.custom && p.name && have.name !== p.name) byId.set(p.id, { ...have, name: p.name }); continue; }
+      // made on the printer and not known yet: same modes as the HP preset it was most likely copied from
+      const parent = byId.get(parentFor(p.name)) || byId.get('150100') || base[0];
+      byId.set(p.id, { id: p.id, name: p.name, category: parent.category, modes: parent.modes, custom: true, fromPrinter: true, basedOn: parent.name });
+    }
+  }
+  const out = [...byId.values()];
+  if (pm) {
+    // presets deleted on the printer: drop the shop's own ones that it no longer lists
+    const onPrinter = new Set(pm.list.map((p) => p.id));
+    return out.filter((m) => !m.custom || onPrinter.has(m.id)).sort(sortMedia);
+  }
+  return out.sort(sortMedia);
 }
+const sortMedia = (a, b) => (a.custom === b.custom ? a.name.localeCompare(b.name) : a.custom ? -1 : 1);
 
 function findMedia(list, id) { return list.find((m) => m.id === id) || list.find((m) => m.id === '150100') || list[0]; }
 
@@ -99,4 +167,4 @@ function suggestProfile(profiles, mediaName, mode) {
   return pool.slice().sort((a, b) => Math.abs((a.density || 0) - want) - Math.abs((b.density || 0) - want))[0];
 }
 
-module.exports = { listMedia, findMedia, flexiMedia, flexiProfiles, suggestProfile, parseMediaXml, parseProfileName, modeKey, modeLabel, densityPct, saiRoots, BUNDLED };
+module.exports = { init, setPrinterMedia, printerMedia, refreshPrinterMedia, parentFor, listMedia, findMedia, flexiMedia, flexiProfiles, suggestProfile, parseMediaXml, parseProfileName, modeKey, modeLabel, densityPct, saiRoots, BUNDLED };

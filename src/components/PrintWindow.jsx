@@ -136,7 +136,11 @@ export default function PrintWindow({ devices, jobs = [], source, previewPdfBase
       const st = await api.print.printerState(dev.id);
       setPrinter(st);
       if (st.media && st.media.widthMm) setMedia((m) => ({ ...m, widthMm: st.media.widthMm, lengthMm: st.media.lengthMm || null, name: st.media.mediaType || 'Loaded roll' }));
-      if (st.mediaMatch) setColor((c) => ({ ...c, mediaId: st.mediaMatch.id }));
+      if (st.mediaMatch) {
+        // a preset made on the printer since the list was read: read the list again so it's there to pick
+        if (!hpMedia.some((x) => x.value === st.mediaMatch.id)) await api.print.fieldOptions(dev.id, 'hpMedia').then(setHpMedia).catch(() => {});
+        setColor((c) => ({ ...c, mediaId: st.mediaMatch.id }));
+      }
       if (!st.media || !st.media.widthMm) setErr('The printer says no media is loaded.');
       if (st.woke) setErr('');
     } catch (e) { setErr(String(e.message).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')); } finally { setAsking(false); }

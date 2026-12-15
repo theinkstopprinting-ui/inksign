@@ -79,6 +79,21 @@ function parseMediaHandling(xml) {
   });
 }
 
+/**
+ * MediaHandlingCap.xml → every media preset on the printer, the shop's own included:
+ * [{ id, name }]. The printer lists the keys and the names as two lists in the same order.
+ */
+function parseMediaList(xml) {
+  const keys = [...String(xml).matchAll(/<dd:MediaKey>([^<]*)<\/dd:MediaKey>/g)].map((m) => m[1].trim());
+  const names = [...String(xml).matchAll(/<dd:MediaType>([^<]*)<\/dd:MediaType>/g)].map((m) => unesc(m[1]).trim());
+  if (!keys.length || keys.length !== names.length) return [];
+  return keys.map((id, i) => ({ id, name: names[i] })).filter((m) => m.id && m.name);
+}
+async function mediaList(host, opts = {}) {
+  [host, opts] = splitHost(host, opts);
+  return parseMediaList(await get(host, '/DevMgmt/MediaHandlingCap.xml', opts));
+}
+
 const ALERT_TEXT = {
   ready: 'Ready', missingPrintHead: 'A printhead is missing or not seated', incorrectPrintHead: 'A printhead is the wrong type or not recognized',
   printHeadFailure: 'Printhead problem', mediaOut: 'Out of media', noMedia: 'No media loaded', mediaJam: 'Media jam', coverOpen: 'A cover is open',
@@ -196,7 +211,9 @@ async function printerState(host, opts = {}) {
   try { st = parseProductStatus(await get(host, '/DevMgmt/ProductStatusDyn.xml', opts)); } catch { /* older firmware */ }
   let cons = { ink: [], heads: [] };
   try { cons = parseConsumables(await get(host, '/DevMgmt/ConsumableConfigDyn.xml', opts)); } catch { /* optional */ }
+  // the printer's media presets (new ones made on the printer show up in InkSign straight away)
+  try { const list = parseMediaList(await get(host, '/DevMgmt/MediaHandlingCap.xml', opts)); if (list.length) require('./hpMedia').setPrinterMedia(host, list); } catch { /* optional */ }
   return { media: loaded, trays, ...st, ink: cons.ink, heads: cons.heads, woke, at: new Date().toISOString() };
 }
 
-module.exports = { parseProductUsage, usageTotals, printerState, wake, wakeAndWait, parseMediaHandling, parseProductStatus, parseConsumables, parseInk, get };
+module.exports = { parseProductUsage, usageTotals, printerState, parseMediaList, mediaList, wake, wakeAndWait, parseMediaHandling, parseProductStatus, parseConsumables, parseInk, get };
